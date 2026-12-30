@@ -763,13 +763,13 @@ def _shown_model(name, status, provider):
 
 
 def _running_agent(status):
-    """Claude comes first: a Codex it runs as a tool must not name its session."""
+    """Claude comes first: a Codex or Pi it runs as a tool must not name its session."""
     kinds = {a.get('agent') for a in status.get('agents', [])}
-    return next((kind for kind in ('claude', 'codex') if kind in kinds), '')
+    return next((kind for kind in ('claude', 'codex', 'pi') if kind in kinds), '')
 
 
 def _agent_kind(recorded):
-    return recorded if recorded in ('claude', 'codex') else ''
+    return recorded if recorded in ('claude', 'codex', 'pi') else ''
 
 
 def _launch_model_of(launched, agent):
@@ -780,7 +780,7 @@ def _launch_model_of(launched, agent):
 def _served_by(agent, provider):
     if provider:
         return provider['label']
-    return 'Codex plan' if agent == 'codex' else 'Claude plan'
+    return {'codex': 'Codex plan', 'pi': 'Pi login'}.get(agent, 'Claude plan')
 
 
 async def _warmed(ident, login_remote, target):
@@ -856,11 +856,11 @@ def _list_wanted(entry, config, provider, target):
 def usage_chip(usage):
     """What the rail needs of a session's usage: context size, cache lifetime, the time of the last turn and the cost
     level, and on a provider the model's window, the cost so far and how the provider bills.
-    A Codex session also gets `agent` and the window it reported."""
+    A Codex or Pi session also gets `agent` and the window it reported."""
     if not isinstance(usage, dict):
         return None
     chip = {k: usage.get(k) for k in ('context', 'ttl', 'last_at', 'level', 'pct', 'turn_cost')}
-    if usage.get('agent') == 'codex':
+    if usage.get('agent') in ('codex', 'pi'):
         chip.update({k: usage.get(k) for k in ('agent', 'window')})
     if usage.get('billing'):
         chip.update({k: usage.get(k) for k in ('window', 'cost', 'billing')})

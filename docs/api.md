@@ -560,6 +560,7 @@ The desktop app does not need these; `server.py` has the details.
 | `GET /api/environments/{name}/doctor` | `devbox doctor` as the target sees it |
 | `PUT /api/environments/{name}` | add or replace an environment |
 | `DELETE /api/environments/{name}` | remove an environment |
+| `GET /api/harnesses` | agent choices and their controls for an environment (`environment`) |
 | `GET /api/providers` | model providers |
 | `GET /api/providers/{id}/models` | a provider's models |
 | `GET /api/providers/{id}/spend` | what a provider's key has spent of its spending limit |

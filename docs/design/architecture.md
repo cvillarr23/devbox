@@ -14,8 +14,8 @@ browser ── HTTPS/WS ──► gateway (app/server.py)
                          │
                          └─► remote helper (~/.local/share/devbox/remote.py rpc) on each SSH or Kubernetes target
 
-session panes: agents (Claude Code, Codex) ─► devbox CLI / MCP server ─► control socket, or the helper's request queue
-               agent hooks ─► devbox-status hook ─► the session's state files ─► status hub ─► tree nodes, events.jsonl
+session panes: agents (Claude Code, Codex, Pi) ─► devbox CLI / MCP server ─► control socket, or the helper's request queue
+               agent hooks / Pi extension ─► devbox-status hook, pi-event, pi-boundary ─► the session's state files ─► status hub ─► tree nodes, events.jsonl
 ```
 
 - The **gateway** is one aiohttp process on one event loop. It owns the session registry (`Runtime`), polls every target, relays messages and PR events, and serves the dashboard.
@@ -38,7 +38,7 @@ All package code is in `app/devbox/`, one subpackage per area. The only Python f
 | [`messaging`](../../app/devbox/messaging/README.md) | Messages between sessions, routing, the agent hook's context |
 | [`widgets`](../../app/devbox/widgets/README.md) | The sidebar widget store and the widgets' operations: needs, todo, journal, board |
 | [`secrets`](../../app/devbox/secrets/README.md) | OpenBao/Vault logins, tokens, elevation, the OIDC relay |
-| [`agents`](../../app/devbox/agents/README.md) | Finding Claude and Codex processes, the state their hooks report, reading and answering their prompts, typing into panes |
+| [`agents`](../../app/devbox/agents/README.md) | Finding Claude, Codex and Pi processes, the state their hooks or extension report, harness descriptions, reading and answering agent prompts, typing into panes |
 | [`store`](../../app/devbox/store/README.md) | Sessions on disk, user config, the settings registry, environments, work items, the event log |
 
 `app/devbox/paths.py` has `APP_ROOT`, the directory that holds the launchers. Code that needs a file of its own (`web/`, `devbox-status`, the bundle's `layout.kdl`) builds the path from it, not from `__file__`.

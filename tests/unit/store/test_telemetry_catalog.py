@@ -236,3 +236,17 @@ def test_the_catalog_stays_out_of_the_helper_bundle_and_imports_no_devbox_module
         elif isinstance(node, ast.ImportFrom):
             imported.add(node.module or '')
     assert not any(name.split('.')[0] == 'devbox' for name in imported)
+
+
+def test_pi_sessions_effort_off_and_provider_kinds_validate():
+    fields = {'role': 'worker', 'agent': 'pi', 'env_type': 'local', 'family': 'other', 'effort': 'off',
+              'provider': 'openrouter'}
+    assert catalog.validate('agent.session', fields) == fields
+    for provider in catalog.PROVIDER_KINDS:
+        assert catalog.validate('agent.cost_usd', {'family': 'other', 'role': 'worker', 'provider': provider})
+    with pytest.raises(CatalogError):
+        catalog.validate('agent.session', {**fields, 'provider': 'https://openrouter.ai/api'})
+    with pytest.raises(CatalogError):
+        catalog.validate('agent.session', {**fields, 'provider': 'my-provider-id'})
+    assert catalog.validate_row(row([session(agent='pi', family='other', effort='off', provider='openrouter')]))[
+               'counters'][0]['fields']['agent'] == 'pi'

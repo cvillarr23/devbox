@@ -315,7 +315,10 @@ def rpc(request):
         if sys.version_info < (3, 10):
             raise ValueError('python3 on the target is %d.%d; devbox needs 3.10 or newer' % sys.version_info[:2])
         from devbox.install import release
-        return {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL, 'features': _features()}
+        from devbox.agents import pi_install
+        return {'version': release.version(), 'bundle': release.bundle(), 'protocol': release.PROTOCOL,
+                'features': _features(), 'pi_extension': pi_install.EXTENSION_VERSION,
+                'pi_bridge': pi_install.BRIDGE_VERSION}
     if op == 'doctor':
         from devbox.install import diagnostics
         return diagnostics.report()
@@ -407,6 +410,9 @@ def rpc(request):
         return _gh_token(request)
     if op == 'provider-models':
         return _provider_models(request)
+    if op == 'pi-models':  # Pi's own configured provider list on this target
+        from devbox.agents import pi_models
+        return pi_models.list_models()
     if op == 'provider-spend':
         return _provider_spend(request)
     if op == 'provider-account-models':

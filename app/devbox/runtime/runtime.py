@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 from devbox.agents import agent_state
+from devbox.agents import pi_install, pi_models
 from devbox.store import devbox_store as store
 from devbox.store import environments
 from devbox.store import events
@@ -173,6 +174,8 @@ class Remote:
                              'Run devbox env bootstrap for the target.')
         self.features = frozenset(hello.get('features') or ())
         self.version = hello.get('version')
+        self.pi_extension = hello.get('pi_extension')
+        self.pi_bridge = hello.get('pi_bridge')
 
     async def call(self, data, timeout=15):
         """One request/response on the control connection, bounded by TIMEOUT overall
@@ -336,6 +339,19 @@ class TargetOffline(RuntimeError):
 
 class HelperTooOld(RuntimeError):
     """The target's helper doesn't name the feature a user action needs."""
+
+
+def pi_helper_problem(remote, environment, action):
+    """Why REMOTE cannot ACTION with Pi, or "". A helper must announce Pi and the extension and bridge
+    versions this devbox bundles, so an older helper refuses a Pi launch instead of receiving unknown input."""
+    if 'pi' not in remote.features:
+        return ('The helper on %s cannot %s; update the target helper (devbox env bootstrap)'
+                % (environment, action))
+    if (getattr(remote, 'pi_extension', None) != pi_install.EXTENSION_VERSION
+            or getattr(remote, 'pi_bridge', None) != pi_install.BRIDGE_VERSION):
+        return ('The helper on %s has an older Pi bridge; update the target helper (devbox env bootstrap)'
+                % environment)
+    return ''
 
 
 class Refused(Exception):
@@ -1458,7 +1474,7 @@ class Runtime:
             return None
         if (args.get('agent') or 'claude') != 'claude':
             if named:
-                raise ValueError('--provider runs Claude Code sessions only; leave it out for codex')
+                raise ValueError('--provider runs Claude Code sessions only; leave it out for codex or pi')
             return None
         ident = named or (self.targets.get(environment) or {}).get('default_provider')
         return child_session.registry_provider(ident) if ident else None
@@ -1716,6 +1732,9 @@ class Runtime:
             await asyncio.to_thread(child_session.start_agent, name, entry['cwd'], spec, prompt, key)
         else:
             remote = self.remotes[name]
+            problem = pi_helper_problem(remote, spec.get('environment') or name, 'start Pi') if spec.get('agent') == 'pi' else ''
+            if problem:
+                raise HelperTooOld(problem)
             await remote.call({'operation': 'spawn', 'session': name, 'cwd': entry['cwd'], 'spec': spec,
                                'prompt': prompt, **self._provider_request(remote, spec, key)}, timeout=30)
 
@@ -2194,6 +2213,18 @@ class Runtime:
                                    '(devbox env bootstrap %s)' % (environment, environment))
             _require_own_path(remote, environment, providers.is_own(request.get('key_ref')))
             return await remote.call({'operation': 'provider-models', **request}, timeout=timeout)
+
+    async def list_pi_models(self, environment=None):
+        """Pi's configured model list for ENVIRONMENT: locally, or through its helper's own Pi config."""
+        name = environment or self.default_environment
+        target = self.targets.get(name)
+        if not target or target.get('type') == 'local':
+            return await asyncio.to_thread(pi_models.list_models)
+        async with self._target_helper(name, shared=False) as remote:
+            problem = pi_helper_problem(remote, name, 'list Pi models')
+            if problem:
+                raise HelperTooOld(problem)
+            return await remote.call({'operation': 'pi-models'}, timeout=self.USER_ACTION_TIMEOUT)
 
     async def target_doctor(self, environment):
         """The helper's doctor report from ENVIRONMENT, for Settings > Environments."""

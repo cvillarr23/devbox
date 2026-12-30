@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Report Claude Code / Codex state for the devbox web UI (favicon, tab
+"""Report Claude Code, Codex or Pi state for the devbox web UI (favicon, tab
 title, dashboard badge, notifications).
 
   devbox-status hook --agent claude|codex   run from an agent hook; reads the
                                             hook JSON on stdin
+  devbox-status pi-event                    normalized lifecycle event from the
+                                            managed Pi extension
+  devbox-status pi-boundary --boundary start|prompt|settle
+                                            unread messages for a Pi boundary
   devbox-status show [--session NAME]       print the session's status JSON
 
-Wired into /etc/claude-code/managed-settings.json and /etc/codex/requirements.toml.
+Wired into /etc/claude-code/managed-settings.json and /etc/codex/requirements.toml; Pi uses
+the managed extension loaded with --extension.
 `hook` also delivers devbox messages: on SessionStart and UserPromptSubmit it
 prints unread messages as additionalContext, and on Stop it blocks while
 urgent ones are unread, through the agent's delivery adapter (devbox.messaging.adapters). It also injects the session's hand-off status, open Needs-me
@@ -24,6 +29,7 @@ import traceback
 
 from devbox.store import counter_spool  # noqa: E402
 from devbox.agents import agent_state  # noqa: E402
+from devbox.agents import lifecycle  # noqa: E402
 from devbox.store import devbox_store as store  # noqa: E402
 from devbox.store import counter_spool  # noqa: E402
 from devbox.messaging import adapters, hook_context, messages  # noqa: E402
@@ -261,12 +267,85 @@ def _claimed_output(adapter, payload, unread, delivered, state, reminder, sessio
     return adapter.hook_output(payload, [m for m in unread if m["id"] in acked], state, reminder)[0]
 
 
+def _pi_target():
+    """(session, pane) of the devbox session this bridge call runs in, or (None, None)."""
+    session, pane = os.environ.get("ZELLIJ_SESSION_NAME"), os.environ.get("ZELLIJ_PANE_ID")
+    if not session or not pane or not store.valid_name(session) or not agent_state.PANE_RE.match(pane):
+        return None, None
+    return session, pane
+
+
+def cmd_pi_event():
+    """Record one normalized lifecycle event from the managed Pi extension."""
+    try:
+        event = lifecycle.parse(json.loads(sys.stdin.read() or "{}"))
+    except (ValueError, TypeError) as exc:
+        print("devbox-status: invalid pi event: %s" % exc, file=sys.stderr)
+        raise SystemExit(2)
+    session, pane = _pi_target()
+    if not session:
+        return
+    pid = agent_pid()
+    try:
+        agent_state.record_lifecycle_event(session, pane, "pi", event, pid)
+    except FileNotFoundError:
+        return
+    payload = lifecycle.signal_payload(event)
+    if payload:
+        try:
+            agent_state.record_hook_signal(session, pane, "pi", payload)
+        except Exception as exc:
+            counter_spool.append_exception(session, "hook", exc)
+            if os.environ.get("DEVBOX_STATUS_DEBUG"):
+                traceback.print_exc()
+    if event["kind"] == "session_start":
+        _record_spawn_time("pi", {"hook_event_name": "SessionStart"}, session)
+    print(json.dumps({"ok": True}))
+
+
+def cmd_pi_boundary(boundary):
+    """Unread messages rendered for Pi's extension at BOUNDARY, acked before they are returned."""
+    request = {}
+    try:
+        request = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        request = {}
+    session, pane = _pi_target()
+    if not session:
+        print(json.dumps({"text": "", "hold": False, "delivered": []}))
+        return
+    payload = {
+        "start": {"hook_event_name": "SessionStart"},
+        "prompt": {"hook_event_name": "UserPromptSubmit"},
+        "settle": {"hook_event_name": "Stop"},
+    }[boundary]
+    if isinstance(request, dict):
+        for key in ("session_id", "cwd", "transcript_path", "model"):
+            value = request.get(key)
+            if isinstance(value, str) and value and "\0" not in value:
+                payload[key] = value[:4096]
+    state = None if boundary == "settle" else _state_text(payload, session, pane)
+    reminder = _state_text(payload, session, pane) if boundary == "settle" else None
+    adapter = adapters.for_agent("pi")
+    unread = [messages.envelope(m) for m in messages.pending(session, pane)]
+    text, delivered, hold = adapter.boundary_output(boundary, unread, state, reminder)
+    if delivered:
+        acked = set(messages.ack(session, pane, [e["id"] for e in delivered]))
+        if acked != {e["id"] for e in delivered}:
+            kept = [e for e in unread if e["id"] in acked]
+            text, delivered, hold = adapter.boundary_output(boundary, kept, state, reminder)
+    print(json.dumps({"text": text or "", "hold": bool(hold), "delivered": [e["id"] for e in delivered]}))
+
+
 def main():
     p = argparse.ArgumentParser(prog="devbox-status", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     hp = sub.add_parser("hook")
     hp.add_argument("--agent", required=True, choices=agent_state.AGENTS)
+    sub.add_parser("pi-event")
+    bp = sub.add_parser("pi-boundary")
+    bp.add_argument("--boundary", required=True, choices=adapters.BOUNDARIES)
     sp = sub.add_parser("show")
     sp.add_argument("--session", help="session name (default: automatic detection)")
     args = p.parse_args()
@@ -277,6 +356,21 @@ def main():
         except SessionDetectionError as exc:
             p.error(str(exc))
         print(json.dumps(agent_state.session_status(session), indent=2))
+        return
+    if args.cmd == "pi-event":
+        try:
+            cmd_pi_event()
+        except Exception:
+            if os.environ.get("DEVBOX_STATUS_DEBUG"):
+                traceback.print_exc()
+        return
+    if args.cmd == "pi-boundary":
+        try:
+            cmd_pi_boundary(args.boundary)
+        except Exception:
+            print(json.dumps({"text": "", "hold": False, "delivered": []}))
+            if os.environ.get("DEVBOX_STATUS_DEBUG"):
+                traceback.print_exc()
         return
     try:
         cmd_hook(args.agent)

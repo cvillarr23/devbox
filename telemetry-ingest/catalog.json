@@ -88,6 +88,18 @@
             "other"
           ]
         },
+        "provider": {
+          "optional": true,
+          "type": "enum",
+          "values": [
+            "openrouter",
+            "claude_bridge",
+            "anthropic",
+            "openai",
+            "other",
+            "unknown"
+          ]
+        },
         "role": {
           "optional": false,
           "type": "enum",
@@ -98,8 +110,8 @@
         }
       },
       "kind": "counter",
-      "purpose": "Estimated cost in US dollars, by model family and role.",
-      "v": 2,
+      "purpose": "Estimated cost in US dollars, by model family, role and provider kind.",
+      "v": 3,
       "value": {
         "decimals": 6,
         "max": 1000000,
@@ -231,6 +243,7 @@
           "values": [
             "claude",
             "codex",
+            "pi",
             "unknown"
           ]
         },
@@ -238,6 +251,7 @@
           "optional": true,
           "type": "enum",
           "values": [
+            "off",
             "minimal",
             "low",
             "medium",
@@ -284,6 +298,18 @@
             "other"
           ]
         },
+        "provider": {
+          "optional": true,
+          "type": "enum",
+          "values": [
+            "openrouter",
+            "claude_bridge",
+            "anthropic",
+            "openai",
+            "other",
+            "unknown"
+          ]
+        },
         "role": {
           "optional": false,
           "type": "enum",
@@ -294,8 +320,8 @@
         }
       },
       "kind": "counter",
-      "purpose": "Sessions that ended, by role, agent, env type, model family and effort.",
-      "v": 3,
+      "purpose": "Sessions that ended, by role, agent, env type, model family, effort and provider kind.",
+      "v": 4,
       "value": {
         "max": 1000000000,
         "min": 0,
@@ -493,6 +519,18 @@
             "write"
           ]
         },
+        "provider": {
+          "optional": true,
+          "type": "enum",
+          "values": [
+            "openrouter",
+            "claude_bridge",
+            "anthropic",
+            "openai",
+            "other",
+            "unknown"
+          ]
+        },
         "role": {
           "optional": false,
           "type": "enum",
@@ -503,8 +541,8 @@
         }
       },
       "kind": "counter",
-      "purpose": "Tokens spent, by model family, role and token kind.",
-      "v": 2,
+      "purpose": "Tokens spent, by model family, role, provider kind and token kind.",
+      "v": 3,
       "value": {
         "decimals": 6,
         "max": 1000000000000,
@@ -1040,6 +1078,7 @@
           "values": [
             "claude",
             "codex",
+            "pi",
             "unknown"
           ]
         },

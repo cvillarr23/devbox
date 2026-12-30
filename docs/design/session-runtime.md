@@ -52,7 +52,7 @@ Non-goals:
 │  server.py  ── API, dashboard, auth  │ kubectl│  remote helper (rpc, attach, forward) │
 │  ttyd ×N    ── one per session ──────┼─exec──►│  zellij server per session            │
 │  Remote ×N  ── JSON-lines control ───┼───────►│    agents, shells, jobs               │
-│  Chrome, Xvfb, x11vnc, noVNC         │        │  hooks → helper state                 │
+│  Chrome, Xvfb, x11vnc, noVNC         │        │  hooks / Pi extension → helper state  │
 │                                      │        │  gh, bao, kubectl, claude, codex      │
 │  PVC devbox-gateway: state, Chrome   │        │  PVC devbox: home, helper state       │
 │  SA: exec into workers pod only      │        │  PVC devbox-workspace: projects       │
@@ -101,12 +101,12 @@ Why the same image and not a slimmer one:
 - One image means one build, one version pin and one vulnerability stream. A second image would need its own Dockerfile, CI job, release pin and manifest check.
 - The pod's security settings (UID 1000, all capabilities dropped, the AppArmor and seccomp profiles) apply unchanged.
 
-**Hooks inside the workers pod.** The image installs managed agent hooks (`/etc/claude-code/managed-settings.json`, `/etc/codex/requirements.toml`) that point at `/opt/devbox/app/devbox-status`. The remote helper also installs user-level hooks that point at `~/.local/share/devbox/devbox-status`. In the workers pod, both would fire for every event. The worker entrypoint has to make sure each event is recorded once. Pick one of these when implementing:
+**Hooks inside the workers pod.** The image installs managed agent hooks (`/etc/claude-code/managed-settings.json`, `/etc/codex/requirements.toml`) that point at `/opt/devbox/app/devbox-status`. The remote helper also installs user-level hooks that point at `~/.local/share/devbox/devbox-status`. In the workers pod, both would fire for every event. Pi uses the managed extension from the bundle, loaded with `--extension` by the helper's launch or resume command; nothing is written into `~/.pi`. The worker entrypoint has to make sure each event is recorded once. Pick one of these when implementing:
 
 - Point the managed hooks at the helper copy, so the managed and user hooks are the same command and the user copy is skipped.
 - Or give both copies the same state directory, so a duplicate write is a harmless overwrite of the same record.
 
-Either way, a test has to show that a Claude and a Codex session in the workers pod produce one agent record per pane.
+Either way, a test has to show that Claude, Codex and Pi sessions in the workers pod produce one agent record per pane.
 
 **Which code runs where.** The tools come from the workers image. The devbox app logic on the workers side comes from the helper bundle, which the gateway pushes on bootstrap:
 
@@ -125,7 +125,7 @@ Both volumes on the reference cluster are `ReadWriteOnce` and node-local (rawfil
 
 | Volume | Owner | Mount | Contents |
 |---|---|---|---|
-| `devbox` (existing) | workers | `/data` | `home/`: agent logins and conversation history (`~/.claude`, `~/.codex`), Git and SSH config, dotfiles, the helper (`~/.local/share/devbox`). `state/`: the helper's state, with `DEVBOX_STATE_DIR=/data/state` set on the workers pod |
+| `devbox` (existing) | workers | `/data` | `home/`: agent logins and conversation history (`~/.claude`, `~/.codex`, and `~/.pi` when Pi is installed), Git and SSH config, dotfiles, the helper (`~/.local/share/devbox`). `state/`: the helper's state, with `DEVBOX_STATE_DIR=/data/state` set on the workers pod |
 | `devbox-workspace` (existing) | workers | `/workspace` | projects and worktrees |
 | `devbox-gateway` (new, about 5Gi) | gateway | `/data` | `state/`: `runtime.json`, notes, session metadata (parent links), the outbox for offline targets, `access-token`, `pr-events.json`. `home/`: the Chrome profile and the gateway's own `gh` login |
 
@@ -321,7 +321,7 @@ Run all of these on a staging instance with its own volumes, never on the produc
    - `devbox open` of a workers `localhost` URL in the gateway Chrome;
    - a Claude OAuth login callback;
    - a port forward preview.
-5. **Hooks.** One agent record per pane for Claude and Codex in the workers pod, and states change from working to idle to done on the dashboard.
+5. **Hooks.** One agent record per pane for Claude, Codex and Pi in the workers pod, and states change from working to idle to done on the dashboard.
 6. **Credentials.** In a workers session, `kubectl auth can-i` matches the workers kubeconfig, and the OpenBao baseline login and an elevation request work. In the gateway, the ServiceAccount can exec into the workers pod and nothing else (`kubectl auth can-i --list`).
 7. **Helper version skew.** Deploy a newer gateway against an older workers pod. The helper is reinstalled automatically, and the step 4 checks still pass. Roll the gateway back, and the checks still pass.
 8. **Migration and rollback.** On a staging instance that runs as a single pod with live sessions: migrate, check step 1, roll back to a single pod, and confirm that the sessions are restored with their conversations.

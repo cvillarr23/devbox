@@ -264,7 +264,7 @@ async def test_settings_page_and_about(dashboard, monkeypatch):
     assert about["user_actions"] == "all" and "gateway.log" in about["logs"]
     monkeypatch.setattr(server.shutil, "which", lambda name: "/usr/bin/claude" if name == "claude" else None)
     about = await (await client.get("/api/settings/about")).json()
-    assert about["agents"] == {"claude": {"installed": True}, "codex": {"installed": False}}
+    assert about["agents"] == {"claude": {"installed": True}, "codex": {"installed": False}, "pi": {"installed": False}}
     assert app["token"] not in await r.text() and app["token"] not in await (await client.get("/api/settings")).text()
 
 

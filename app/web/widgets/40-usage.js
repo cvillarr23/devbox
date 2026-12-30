@@ -1,4 +1,4 @@
-// Usage: context size, prompt-cache warmth and token totals of the session's Claude or Codex agent,
+// Usage: context size, prompt-cache warmth and token totals of the session's Claude, Codex or Pi agent,
 // read from its transcript. The cost is an API-list-price estimate, not a bill.
 import * as U from '../ui/session/usage-model.js';
 
@@ -27,7 +27,7 @@ devbox.registerWidget({
       rows.innerHTML = '';
       if (!usage) {
         rows.innerHTML =
-          '<div class="muted">No usage yet. It shows once a Claude or Codex agent in this session has replied.</div>';
+          '<div class="muted">No usage yet. It shows once a Claude, Codex or Pi agent in this session has replied.</div>';
         return;
       }
       const d = U.describe(usage, Date.now());

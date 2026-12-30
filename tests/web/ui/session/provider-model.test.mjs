@@ -266,3 +266,63 @@ test('Automatic is sent as auto', () => {
   const f = {name: 'web', environment: 'local', agent: 'claude', provider: 'or', model: 'auto', effort: '', cwd: ''};
   assert.equal(P.sessionRequest(f).body.model, 'auto');
 });
+
+test('Pi is described by the harness list and sends no devbox provider or permission mode', () => {
+  assert.equal(P.harnessFor('pi').label, 'Pi');
+  assert.deepEqual(P.providerOptions('pi', PROVIDERS), [{value: 'pi', label: 'Pi login'}]);
+  assert.equal(P.defaultProvider('pi', {config: {default_provider: 'ogo'}}, PROVIDERS), 'pi');
+  assert.equal(P.effortShown('pi', 'pi'), true);
+  assert.equal(P.effortShown('claude', 'plan'), true);
+  assert.deepEqual(
+    P.effortOptions('pi').map((o) => o.value),
+    ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  );
+  assert.deepEqual(P.planModels('pi'), []);
+  assert.deepEqual(P.permissionOptions('pi'), [{value: '', label: 'auto (default)'}]);
+  assert.equal(P.sessionSubtitle('pi'), 'Starts Pi in a fresh session.');
+  const f = {
+    name: 'web',
+    environment: 'local',
+    agent: 'pi',
+    provider: 'pi',
+    model: 'openrouter/model-a',
+    effort: 'off',
+    cwd: '',
+  };
+  assert.deepEqual(P.sessionRequest(f), {
+    path: '/api/spawn',
+    body: {name: 'web', environment: 'local', agent: 'pi', model: 'openrouter/model-a', effort: 'off'},
+  });
+  assert.deepEqual(P.withField({...f, agent: 'claude', provider: 'ogo', picked: true}, 'agent', 'pi', {}, PROVIDERS), {
+    ...f,
+    agent: 'pi',
+    provider: 'pi',
+    model: '',
+    effort: '',
+    picked: false,
+  });
+  const picked = {...f, picked: true};
+  assert.deepEqual(P.onceLoaded(picked, {}, PROVIDERS), picked);
+});
+
+test('the form lists only harnesses its target can run', () => {
+  const list = [P.HARNESSES[0], {...P.HARNESSES[1], available: false}, {...P.HARNESSES[2], available: true}];
+  assert.deepEqual(
+    P.availableHarnesses(list).map((h) => h.id),
+    ['claude', 'pi'],
+  );
+  assert.deepEqual(
+    P.agentChoices(list).map((c) => c.value),
+    ['', 'claude', 'pi'],
+  );
+  assert.deepEqual(
+    P.agentChoices(list, false).map((c) => c.value),
+    ['claude', 'pi'],
+  );
+  assert.deepEqual(
+    P.agentChoices().map((c) => c.value),
+    ['', 'claude', 'codex', 'pi'],
+  );
+  assert.equal(P.harnessFor('', list).id, 'claude');
+  assert.equal(P.harnessFor('gone', list).id, 'claude');
+});

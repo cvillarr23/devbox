@@ -52,7 +52,14 @@ class AgentPinsTest(unittest.TestCase):
             self.assertEqual(managed.stat().st_mode & 0o777, 0o644)
 
     def test_report_flags_stale_agent_pin(self):
-        with patch.object(diagnostics, 'latest_version', return_value='9.9.9'):
+        state = {'installed': False, 'executable': '', 'version': '', 'supported': False,
+                 'extension': '', 'extension_version': 1, 'problem': 'Pi is not installed'}
+        real_executable = diagnostics._executable
+        with patch.object(diagnostics, 'latest_version', return_value='9.9.9'), \
+                patch.object(diagnostics.pi_install, 'check', return_value=state), \
+                patch.object(diagnostics.pi_models, 'providers_report', return_value=[]), \
+                patch.object(diagnostics, '_executable',
+                             side_effect=lambda name: None if name == 'pi' else real_executable(name)):
             tools = diagnostics.report()['tools']
         for name in ('claude', 'codex'):
             if tools[name].get('version'):

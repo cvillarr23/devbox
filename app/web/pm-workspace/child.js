@@ -18,10 +18,11 @@ import {
   LifecycleStrip,
   ProviderFields,
   useSpawnChoices,
+  useHarnesses,
   confirmModal,
   registry,
 } from 'devbox/ui';
-import {withField, onceLoaded} from '../ui/session/provider-model.js';
+import * as P from '../ui/session/provider-model.js';
 import {cardPr} from '../ui/session/home-model.js';
 import {M, ws, isPhone, cardsOn, hideKey} from './state.js';
 import {post} from './dom.js';
@@ -254,27 +255,19 @@ function closeForm(next) {
   select(next);
 }
 
-const AGENTS = [
-  {value: 'claude', label: 'Claude'},
-  {value: 'codex', label: 'Codex'},
-];
-const MODES = [
-  {value: '', label: 'auto (default)'},
-  {value: 'plan', label: 'plan'},
-  {value: 'auto', label: 'auto'},
-];
-
 // Only what was filled in is sent, checked the way `devbox spawn` checks it (M.spawnBody). The child
 // starts in its parent's environment, on that environment's default provider unless another is picked.
 function NewChild() {
   const environment = (ws.state.nodes[ws.ctx.pm] || {}).environment || '';
   const {envs, providers, error: loadError} = useSpawnChoices();
+  const {harnesses, error: harnessError, retry: retryHarnesses} = useHarnesses(environment);
   const env = (envs || []).find((e) => e.name === environment);
   const [f, setF] = useState({
     name: '',
     agent: 'claude',
     provider: 'plan',
     model: '',
+    effort: '',
     permission_mode: '',
     worktree: '',
     cwd: '',
@@ -287,15 +280,20 @@ function NewChild() {
     if (error && alertBox.current) alertBox.current.focus();
   }, [error]); // the submit button keeps focus otherwise
   useEffect(() => {
-    if (envs) setF((g) => onceLoaded(g, env, providers));
-  }, [envs, providers]);
-  const set = (k) => (v) => setF(childForm(f, k, v, env, providers));
+    if (!envs) return;
+    setF((g) => {
+      const usable = P.availableHarnesses(harnesses).some((h) => h.id === g.agent);
+      const next = g.agent && !usable ? {...g, agent: P.harnessFor('', harnesses).id} : g;
+      return P.onceLoaded(next, env, providers, harnesses);
+    });
+  }, [envs, providers, harnesses]);
+  const set = (k) => (v) => setF(childForm(f, k, v, env, providers, harnesses));
   const submit = async (e) => {
     e.preventDefault();
     setError('');
     let body;
     try {
-      body = M.spawnBody(ws.ctx.pm, f);
+      body = M.spawnBody(ws.ctx.pm, f, harnesses);
     } catch (err) {
       setError(err.message);
       return;
@@ -326,7 +324,12 @@ function NewChild() {
         />
       <//>
       <${Field} id="nc-agent" label="Agent">
-        <${Select} id="nc-agent" value=${f.agent} options=${AGENTS} onChange=${set('agent')} />
+        <${Select}
+          id="nc-agent"
+          value=${f.agent}
+          options=${P.agentChoices(harnesses, false)}
+          onChange=${set('agent')}
+        />
       <//>
       <${ProviderFields}
         id="nc"
@@ -338,16 +341,34 @@ function NewChild() {
         onProvider=${set('provider')}
         onModel=${set('model')}
         hint="Children never inherit the parent’s provider."
+        harnesses=${harnesses}
       />
-      <${Field} id="nc-mode" label="Permission mode">
-        <${Select}
-          id="nc-mode"
-          value=${f.permission_mode}
-          options=${MODES}
-          disabled=${f.agent !== 'claude'}
-          onChange=${set('permission_mode')}
-        />
-      <//>
+      ${
+        P.effortShown(f.agent, f.provider, harnesses) &&
+        html`
+          <${Field} id="nc-effort" label="Effort">
+            <${Select}
+              id="nc-effort"
+              value=${f.effort}
+              options=${P.effortOptions(f.agent, harnesses)}
+              onChange=${set('effort')}
+            />
+          <//>
+        `
+      }
+      ${
+        (P.harnessFor(f.agent, harnesses).permission_modes || []).length > 0 &&
+        html`
+          <${Field} id="nc-mode" label="Permission mode">
+            <${Select}
+              id="nc-mode"
+              value=${f.permission_mode}
+              options=${P.permissionOptions(f.agent, harnesses)}
+              onChange=${set('permission_mode')}
+            />
+          <//>
+        `
+      }
       <${Field} id="nc-worktree" label="Worktree branch (optional)">
         <${Input}
           id="nc-worktree"
@@ -367,19 +388,31 @@ function NewChild() {
         <${Button} onClick=${() => closeForm(null)}>Cancel<//>
       </div>
       ${
-        (error || loadError) &&
+        (error || loadError || harnessError) &&
         html`
-          <div role="alert" tabindex="-1" ref=${alertBox}><${Empty} err title=${error || loadError} /></div>
+          <div role="alert" tabindex="-1" ref=${alertBox}>
+            <${Empty}
+              err
+              title=${error || loadError || harnessError}
+              action=${
+                harnessError &&
+                html`
+                  <${Button} size="sm" aria-label="Retry reading the agent choices" onClick=${retryHarnesses}>Retry<//>
+                `
+              }
+            />
+          </div>
         `
       }
     </form>
   `;
 }
 
-// The form after field K is set to V. Another agent than Claude also drops the permission mode, which Codex has none of.
-function childForm(f, k, v, env, providers) {
-  const next = withField(f, k, v, env, providers);
-  return k === 'agent' && v !== 'claude' ? {...next, permission_mode: ''} : next;
+// The form after field K is set to V. Another agent drops a permission mode it doesn't support.
+function childForm(f, k, v, env, providers, harnesses) {
+  const next = P.withField(f, k, v, env, providers, harnesses);
+  const modes = P.harnessFor(v, harnesses).permission_modes || [];
+  return k === 'agent' && !modes.includes(next.permission_mode) ? {...next, permission_mode: ''} : next;
 }
 
 // --- links an agent asked this viewer to open; claim-once, as in the sidebar's list for this session ---

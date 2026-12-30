@@ -1,13 +1,13 @@
 # Session usage
 
-For each session with a Claude or Codex agent, devbox shows what the next reply will cost to resume. A session with both shows Claude's. The points below describe Claude; [Codex sessions](#codex-sessions) says where Codex differs.
+For each session with a Claude, Codex or Pi agent, devbox shows what the next reply will cost to resume. A session with several agents shows Claude's. The points below describe Claude; [Codex sessions](#codex-sessions) and [Pi sessions](#pi-sessions) say where they differ.
 
 - **Context** is the input, cache-read and cache-creation tokens of the latest assistant turn: what the next reply re-sends.
 - **Cache warmth** compares the time since that turn with the cache lifetime the transcript recorded. Under half of it is *warm*, under all of it *cooling*, past it *cold*. A cold cache is re-read at full price, so a large cold session is the one to hand off (`devbox-handoff`) and `/clear` rather than continue. The lifetime is 1 hour when the turn wrote `ephemeral_1h_input_tokens`, 5 minutes when it wrote `ephemeral_5m_input_tokens`. When the transcript records neither, only the age shows.
 - **Totals** are input, output, cache-read and cache-write tokens over the whole transcript. A turn that Claude Code wrote several times (one line per content block) is counted once.
 - **Cost** is an *estimate*: the totals priced at a small table of API list prices per model (`PRICES` in `app/devbox/usage.py`, with its source and date; cache writes are 1.25x input for 5m and 2x for 1h). It ignores plan discounts and price changes, and is empty for a model the table doesn't know. Haiku 5.5 costs more for a request whose prompt is over 100,000 tokens, cached tokens included, so each request is priced by its own length. A helper older than this split sends none, and its Haiku 5.5 requests all get the short-prompt price. Update the table when prices change.
 
-Where it shows: the **Usage** widget on the session page, and a context size plus warmth chip on each row of the PM workspace rail. The chip is recomputed from the last turn's time whenever the row redraws. A session card shows the context and window of a Codex session ("Codex · 92k / 258k"), and of a session on a [model provider](../reference/providers.md).
+Where it shows: the **Usage** widget on the session page, and a context size plus warmth chip on each row of the PM workspace rail. The chip is recomputed from the last turn's time whenever the row redraws. A session card shows the context and window of a Codex session ("Codex · 92k / 258k"), and of a session on a [model provider](../reference/providers.md). A Pi card shows its context and recorded cost ("92k · $0.41").
 
 ## Codex sessions
 
@@ -19,9 +19,19 @@ devbox reads the `token_count` events of the thread's rollout file: the `transcr
 - **Cost** shows only on a [model provider](../reference/providers.md) that bills per token, from the provider's prices. On a provider the window is the model list's.
 - **Cache warmth** is unknown, because Codex records no cache lifetime. Only the age of the last turn shows.
 
+## Pi sessions
+
+devbox reads Pi's JSONL session file: the `transcript_path` the managed extension reported, else `*<session id>*.jsonl` under `PI_CODING_AGENT_SESSION_DIR`, or `sessions/` in `PI_CODING_AGENT_DIR` (`~/.pi/agent` when unset).
+
+- **Context** is the input, cache-read and cache-write tokens of the last assistant message. Pi records no context window, so the chip shows tokens without a window; the context warning and high levels still apply.
+- **Totals** are input, output, cache read and cache write tokens over the whole session. Pi's cache write is split into 5-minute and 1-hour writes when it records `cacheWrite1h`.
+- **Cost** is Pi's own per-turn recorded cost, shown as **Cost** rather than an estimate. A turn without a recorded cost falls back to the Claude list price for that model; a model with neither shows no cost.
+- **Cache warmth** is unknown, because Pi records no cache lifetime. Only the age of the last turn shows.
+- **Model ids** are `provider/model`, as Pi records them. A provider that does not record usage adds nothing, so a Pi session with no usage entries stays empty.
+
 ## How it is read
 
-The helper reads the agent's transcript, `~/.claude/projects/<cwd-slug>/<session-id>.jsonl` (or the `transcript_path` the agent's hook reported) where the session runs, so remote sessions work through the helper's status snapshot. It remembers the file offset and totals per transcript and parses only the bytes added since the last call; a line still being written is left for the next one, and a shrunk or replaced file is read again from the start. Nothing is bundled from ccusage.
+The helper reads the agent's transcript, `~/.claude/projects/<cwd-slug>/<session-id>.jsonl` (or the `transcript_path` the agent's hook reported) where the session runs, so remote sessions work through the helper's status snapshot. For Codex and Pi it uses the transcript path or session directory those harnesses record. It remembers the file offset and totals per transcript and parses only the bytes added since the last call; a line still being written is left for the next one, and a shrunk or replaced file is read again from the start. Nothing is bundled from ccusage.
 
 The `usage` helper feature announces this. A gateway shows no usage for a helper without it, and an older gateway ignores the extra snapshot key.
 
@@ -34,7 +44,7 @@ In a session in the two-pod layout or on a remote target, `devbox stats` asks th
 What it counts:
 
 - **Sessions** that ended in the span, by role (`pm` for a session that had children, else `worker`), agent and environment type, with the median and 90th percentile lifetime, and the **PRs merged** (a `pr` event reaching `merged` in a session's own log, each PR once).
-- **Cost and tokens** per day and per [model family](#model-families), PM vs worker, and the cost per merged PR. These are the same list-price estimates as above. A day's spend is what the agents spent on that UTC day, whatever day their session ended.
+- **Cost and tokens** per day and per [model family](#model-families), PM vs worker, and the cost per merged PR. These are the same list-price estimates as above, except Pi's recorded per-turn cost. A day's spend is what the agents spent on that UTC day, whatever day their session ended.
 - **Reliability**, per 100 ended sessions: stop failures, stuck and stalled children (when they open, not when they clear), CI given up on, failed or refused user actions, tool failures, refused tool calls, compactions and children past `context_high`. It also shows how long the status hub's once-a-second tick takes (p50 and p95) and how many ticks failed.
 - **What failed**, as counts:
   - Stop failures by API error type, as the `StopFailure` hook names it (`rate_limit`, `authentication_failed`, `server_error` and so on), else `other`.
@@ -63,7 +73,7 @@ A session counts under the family it spent the most tokens with. Before it has s
 | `opus-5-6`, `sonnet-5-5`, `haiku-5-5` and so on | A version in the price table. `opus-4` is Opus 4.5 to 4.8, and `sonnet-4` is Sonnet 4, 4.5 and 4.6. |
 | `opus`, `sonnet`, `haiku`, `fable`, `mythos` | A session launched with an alias that has not reported its real model, or a version the price table doesn't list. Neither has a cost. |
 | `claude` | A Claude Code session whose model isn't known. |
-| `other` | A model that is not Claude. |
+| `other` | A model that is not Claude, including Pi models from other providers. |
 
 A session no agent ran in has the agent `unknown` and no family or effort. Effort `default` means the session was launched without one, or the gateway has no record of its launch: a remote session that devbox did not spawn, or one from before the gateway kept `launch.json`.
 

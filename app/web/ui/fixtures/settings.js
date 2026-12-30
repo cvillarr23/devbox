@@ -10,7 +10,7 @@ import {Badge} from '../base/badge.js';
 
 const CATEGORIES = [
   {id: 'general', label: 'General', icon: 'sliders', summary: 'Workspace, sessions, child sessions'},
-  {id: 'agents', label: 'Agents', icon: 'bot', summary: 'Claude, Codex'},
+  {id: 'agents', label: 'Agents', icon: 'bot', summary: 'Claude, Codex, Pi'},
   {id: 'messages', label: 'Messages', icon: 'message', summary: 'Nudges, PM wake-ups, agent notices'},
   {id: 'integrations', label: 'Integrations', icon: 'plug', summary: 'GitHub, Jira, Vault, environments, peers'},
   {id: 'system', label: 'System', icon: 'wrench', summary: 'Updates, about, restart'},

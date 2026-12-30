@@ -61,3 +61,24 @@ test('a Codex session has no cache write row, and a cost only when billed per to
   ]);
   assert.deepEqual(U.totalRows({...codex, billing: 'per_token', cost: 0.41}).at(-1), ['Cost (estimate)', '$0.41']);
 });
+
+test('a Pi session shows cache writes and its recorded cost', () => {
+  const pi = {
+    agent: 'pi',
+    totals: {...totals, write_5m: 1000, write_1h: 500},
+    cost: 0.123,
+    billing: 'per_token',
+    context: 1400,
+    last_at: at,
+  };
+  assert.deepEqual(U.totalRows(pi), [
+    ['Input', '7k'],
+    ['Output', '380'],
+    ['Cache read', '3k'],
+    ['Cache write', '2k'],
+    ['Cost', '$0.12'],
+  ]);
+  assert.equal(U.amount(pi), '1k · $0.12');
+  assert.equal(U.describe(pi, t0 + 60000).text, '1k · $0.12 · 1m');
+  assert.deepEqual(U.totalRows({...pi, cost: null}).at(-1), ['Cost', 'unknown model']);
+});

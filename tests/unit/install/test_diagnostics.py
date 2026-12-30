@@ -2,6 +2,15 @@ import pytest
 from devbox.install import diagnostics
 
 
+@pytest.fixture(autouse=True)
+def no_real_pi(monkeypatch):
+    monkeypatch.setattr(diagnostics.pi_install, 'check', lambda env=None: {
+        'installed': False, 'executable': '', 'version': '', 'supported': False,
+        'extension': '', 'extension_version': 1, 'problem': 'Pi is not installed',
+    })
+    monkeypatch.setattr(diagnostics.pi_models, 'providers_report', lambda env=None: [])
+
+
 @pytest.fixture
 def linux(monkeypatch):
     monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
@@ -31,6 +40,29 @@ def test_report_includes_platform_and_confinement(monkeypatch):
     report = diagnostics.report()
     assert report['platform']['machine']
     assert set(report['confinement']) == {'apparmor', 'seccomp'}
+
+
+def test_report_includes_pi_state_without_credentials(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
+    monkeypatch.setattr(diagnostics.pi_install, 'check', lambda env=None: {
+        'installed': True, 'executable': '/usr/bin/pi', 'version': '1.12.0', 'supported': True,
+        'extension': '/app/devbox/agents/pi_extension.js', 'extension_version': 1, 'problem': '',
+    })
+    monkeypatch.setattr(diagnostics.pi_models, 'providers_report', lambda env=None: [
+        {'kind': 'openrouter', 'configured': True}, {'kind': 'claude_bridge', 'configured': False}])
+    pi = diagnostics.report()['pi']
+    assert pi['supported'] is True and pi['version'] == '1.12.0'
+    assert pi['providers'] == [{'kind': 'openrouter', 'configured': True},
+                               {'kind': 'claude_bridge', 'configured': False}]
+    assert pi['process_detection'] is True
+    assert 'tools' in diagnostics.report() and 'pi' in diagnostics.report()['tools']
+
+
+def test_pi_process_detection_fails_without_an_executable(monkeypatch):
+    monkeypatch.setattr(diagnostics.sys, 'platform', 'linux')
+    monkeypatch.setattr(diagnostics.shutil, 'which', lambda name: None)
+    assert diagnostics.report()['pi']['process_detection'] is False
 
 
 def test_confinement_on_macos_names_seatbelt_not_linux_labels(monkeypatch):

@@ -156,6 +156,22 @@ def test_doctor_section_shows_the_compaction_size_each_role_gets():
     assert not any(line.startswith('autocompact') for line in report.doctor_section({'data': DOCTOR}))
 
 
+def test_doctor_section_shows_pi_state_and_never_a_key():
+    pi = {'version': '1.12.0', 'supported': True, 'extension': '/app/devbox/agents/pi_extension.js',
+          'extension_version': 1, 'providers': [{'kind': 'openrouter', 'configured': True},
+                                                {'kind': 'claude_bridge', 'configured': False}],
+          'process_detection': True}
+    lines = report.doctor_section({'data': {**DOCTOR, 'pi': pi}})
+    assert 'pi ok 1.12.0' in lines
+    assert 'pi extension /app/devbox/agents/pi_extension.js v1' in lines
+    assert 'pi provider openrouter configured' in lines and 'pi provider claude_bridge no' in lines
+    assert 'pi process detection ok' in lines
+    failed = report.doctor_section({'data': {**DOCTOR, 'pi': {**pi, 'supported': False, 'version': '',
+                                                              'process_detection': False}}})
+    assert 'pi FAIL' in failed and 'pi process detection FAIL' in failed
+    assert not any(line.startswith('pi') for line in report.doctor_section({'data': DOCTOR}))
+
+
 def test_doctor_section_shows_telemetry_warnings():
     lines = report.doctor_section({'data': {**DOCTOR, 'telemetry': {'warnings': ['one application']}}})
     assert 'telemetry WARN one application' in lines

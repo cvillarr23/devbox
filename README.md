@@ -1,6 +1,6 @@
 # Devbox
 
-Devbox is a self-hosted development environment with browser terminals, Claude Code and Codex status, session notes, messaging between agent sessions, and on-demand Chrome through web VNC. It runs on Docker, Kubernetes or natively on a Mac, and works on the local container or on managed SSH and Kubernetes targets.
+Devbox is a self-hosted development environment with browser terminals, Claude Code, Codex and Pi status, session notes, messaging between agent sessions, and on-demand Chrome through web VNC. It runs on Docker, Kubernetes or natively on a Mac, and works on the local container or on managed SSH and Kubernetes targets.
 
 Each installation serves one trusted user. To give several people an environment, deploy one instance each.
 
@@ -47,7 +47,7 @@ Home, agent login configuration, Chrome's profile, and session state persist in 
 
 To log `gh` in, use **Settings → GitHub** in the dashboard ([GitHub login](docs/guide/github.md)), or run `gh auth login` in a session and choose the device-code flow, which needs no loopback callback. The token is stored in `~/.config/gh` and persists in the home volume; nothing is baked into the image.
 
-Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The image includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), nano, less, and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/reference/configuration.md#agent-versions)). Extend the Dockerfile for project-specific dependencies, or [unpack a package into the home folder](docs/reference/configuration.md#extra-packages) for one session.
+Images are published for `linux/amd64` and `linux/arm64` under the same tag, so Docker pulls the native build. The image includes pinned Codex, Claude Code, Zellij, ttyd, Node, Python, kubectl, the GitHub CLI (`gh`), the OpenBao CLI (`bao`), Go (`go`, `gofmt`, `gopls`; module cache under `~/go`), nano, less, and Chrome versions. Agent self-update is disabled; Codex and Claude Code versions change only through a new release (see [configuration](docs/reference/configuration.md#agent-versions)). Pi is not included: install Pi 1.12.0 or newer and log in on the target; devbox loads its own managed extension with `--extension` and never writes `~/.pi`. Extend the Dockerfile for project-specific dependencies, or [unpack a package into the home folder](docs/reference/configuration.md#extra-packages) for one session.
 
 Pull requests from branches in this repository also publish `ghcr.io/cvillarr23/devbox:pr-<number>` (plus `sha-<short>`) once CI passes, so a change can run in a real pod before merge. Fork PRs publish nothing. Delete stale `pr-*` tags from the package page.
 
@@ -183,7 +183,7 @@ event in the agent's `hooks` object, add a command group:
   "command": "python3 ~/.local/share/devbox/devbox-status hook --agent claude"}]}]}}
 ```
 
-Use `--agent codex` in `hooks.json`. Cover the events devbox uses: SessionStart,
+Use `--agent codex` in `hooks.json`. Pi needs no hook entries: its managed extension is loaded with `--extension` at launch and does nothing outside a devbox session. Cover the events devbox uses: SessionStart,
 UserPromptSubmit, PreToolUse, PostToolUse, PermissionRequest, Stop and
 SessionEnd (timeout 3), plus Notification for Claude (matcher
 `permission_prompt|elicitation_dialog`) and Interrupt for Codex (timeout 3).
@@ -265,7 +265,7 @@ wl-copy hi
 
 ## Agent status and notes
 
-The dashboard recognizes Claude Code and Codex processes independently of hook activity. Missing hooks show **status unavailable** rather than hiding the agent. Hooks report working, waiting, completion, interruption, and exit. Completion badges clear when acknowledged.
+The dashboard recognizes Claude Code, Codex and Pi processes independently of hook activity. Missing hooks show **status unavailable** rather than hiding the agent. Hooks report working, waiting, completion, interruption, and exit. Completion badges clear when acknowledged.
 
 Codex launches inside devbox use `--no-daemon` to keep terminal identity with the agent. Devbox also reads session metadata from an existing local Codex daemon when it can unambiguously match a terminal. It never reads conversation transcripts for status. PID start times prevent stale status from being attached to a reused PID.
 
@@ -294,7 +294,7 @@ devbox-msg ack --all
 
 An address is `SESSION`, `SESSION:PANE`, `parent`, `children` or `siblings`. The last three resolve through the parent link `devbox spawn` records. A bare session goes to its only agent. When a session runs several agents, `send` refuses and lists their panes. The sender always comes from session detection, never from an argument.
 
-Each message is stored in the recipient's own state directory, so it survives the recipient being offline and container restarts. Messages to a disconnected managed target wait on devbox until it reconnects. The agent hook shows unread messages on the next prompt or session start. Urgent kinds (`question`, `blocker`, `contract`, `review`, `github`) also hold a busy agent at the end of its turn. An idle agent gets a typed one-line pointer after about 30 seconds. Nothing is ever typed into a working or waiting agent. Session cards and the view toolbar show the unread count.
+Each message is stored in the recipient's own state directory, so it survives the recipient being offline and container restarts. Messages to a disconnected managed target wait on devbox until it reconnects. The agent hook or Pi extension shows unread messages on the next prompt or session start. Urgent kinds (`question`, `blocker`, `contract`, `review`, `github`) also hold a busy agent at the end of its turn. An idle agent gets a typed one-line pointer after about 30 seconds. Nothing is ever typed into a working or waiting agent. Session cards and the view toolbar show the unread count.
 
 ## Configuration and access
 

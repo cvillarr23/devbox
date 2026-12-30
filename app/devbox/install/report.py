@@ -71,11 +71,25 @@ def doctor_section(doctor):
     lines += [_tool_line(name, tool) for name, tool in data['tools'].items()]
     lines += [f"{agent} hooks {'installed' if entry['hooks'] else 'missing'}"
               for agent, entry in data['agent_settings'].items()]
+    lines += _pi_lines(data.get('pi'))
     lines += [f"{agent} login {'unknown' if not entry.get('checked') else 'yes' if entry.get('logged_in') else 'no'}"
               for agent, entry in (data.get('logins') or {}).items()]
     lines += [_github_line(channel, entry) for channel, entry in (data.get('github') or {}).items()]
     lines += _autocompact_lines(data.get('autocompact'))
     lines += [f'telemetry WARN {warning}' for warning in (data.get('telemetry') or {}).get('warnings', [])]
+    return lines
+
+
+def _pi_lines(pi):
+    """Pi's diagnostics: version check, managed extension, provider readiness and process detection."""
+    if not isinstance(pi, dict):
+        return []
+    lines = [f"pi {'ok' if pi.get('supported') else 'FAIL'} {pi.get('version', '')}".rstrip()]
+    extension = pi.get('extension') or ''
+    lines.append(f"pi extension {extension} v{pi.get('extension_version', '')}".strip())
+    lines += [f"pi provider {entry.get('kind')} {'configured' if entry.get('configured') else 'no'}"
+              for entry in pi.get('providers') or [] if isinstance(entry, dict)]
+    lines.append(f"pi process detection {'ok' if pi.get('process_detection') else 'FAIL'}")
     return lines
 
 

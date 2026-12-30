@@ -1,6 +1,7 @@
 // Pure logic of the PM workspace: no DOM, so node can test it. The Markdown parser is ui/base/markdown-model.js
 // and the typing-lease timing is ui/terminal/typing-lease-model.js.
 import {safeUrl} from '../base/safe-url.js';
+import {HARNESSES, harnessFor} from './provider-model.js';
 import {attentionOf, LEVELS} from './attention-model.js';
 
 const ORDER = ['waiting', 'working', 'done', 'idle'];
@@ -111,8 +112,14 @@ function shells(state) {
 const lastRemoteOpen = (state) => Math.max(0, ...M_values(state.nodes).map((n) => n.last_remote_open || 0));
 const M_values = (o) => Object.values(o);
 
+const supportedBy = (harnesses, test) =>
+  (Array.isArray(harnesses) && harnesses.length ? harnesses : HARNESSES)
+    .filter(test)
+    .map((h) => h.id)
+    .join(', ');
+
 // The + New child form: only what was filled in, checked the way `devbox spawn` checks it.
-function spawnBody(parent, f) {
+function spawnBody(parent, f, harnesses) {
   const body = {parent};
   const name = String(f.name || '').trim();
   if (name) {
@@ -120,15 +127,21 @@ function spawnBody(parent, f) {
       throw new Error('Use 1\u201364 letters, numbers, underscores or hyphens for the name');
     body.name = name;
   }
-  const agent = f.agent === 'codex' ? 'codex' : 'claude';
-  body.agent = agent;
+  const desc = harnessFor(f.agent || 'claude', harnesses);
+  body.agent = desc.id;
   for (const k of ['model', 'effort']) if (String(f[k] || '').trim()) body[k] = String(f[k]).trim();
   if (f.provider) {
-    if (agent !== 'claude' && f.provider !== 'plan') throw new Error('A model provider is only for claude');
-    body.provider = f.provider;
+    if (desc.provider_source === 'devbox') body.provider = f.provider;
+    else if (f.provider !== desc.login_provider) {
+      throw new Error('A model provider is only for ' + supportedBy(harnesses, (h) => h.provider_source === 'devbox'));
+    } else if (desc.provider_in_request) body.provider = f.provider;
   }
   if (f.permission_mode) {
-    if (agent !== 'claude') throw new Error('Permission mode is only for claude');
+    if (!(desc.permission_modes || []).includes(f.permission_mode)) {
+      throw new Error(
+        'Permission mode is only for ' + supportedBy(harnesses, (h) => (h.permission_modes || []).length),
+      );
+    }
     body.permission_mode = f.permission_mode;
   }
   const worktree = String(f.worktree || '').trim();

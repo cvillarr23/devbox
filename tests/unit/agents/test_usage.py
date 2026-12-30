@@ -432,3 +432,87 @@ def test_a_summary_without_per_model_totals_keeps_having_none():
     summary = _provider_summary()
     del summary['models']
     assert 'models' not in usage.priced(summary, None)
+
+
+def _pi_entry(provider='openrouter', model='model-a', usage=None, **message):
+    body = {'role': 'assistant', 'provider': provider, 'model': model, 'usage': usage or {
+        'input': 100, 'output': 50, 'cacheRead': 1000, 'cacheWrite': 300, 'cacheWrite1h': 100,
+        'cost': {'total': 0.123}}}
+    body.update(message)
+    return json.dumps({'type': 'message', 'timestamp': '2026-12-30T00:00:00Z', 'message': body}) + '\n'
+
+
+def test_pi_transcript_counts_recorded_costs_and_cache_writes(tmp_path):
+    path = tmp_path / 'pi.jsonl'
+    path.write_text(
+        _pi_entry() +
+        _pi_entry(provider='', model='claude-opus-5-5', usage={
+            'input': 1_000_000, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}) +
+        json.dumps({'type': 'message', 'message': {'role': 'user', 'content': 'hi'}}) + '\n' +
+        json.dumps({'type': 'message', 'message': {'role': 'assistant', 'model': 'x'}}) + '\n' +
+        json.dumps({'type': 'other'}) + '\n' + 'not json\n')
+    got = usage.summarize_pi(str(path))
+    assert got['agent'] == 'pi' and got['estimate'] is False and got['billing'] == 'per_token'
+    assert got['totals'] == {'input': 1_000_100, 'output': 50, 'read': 1000, 'write_5m': 200, 'write_1h': 100}
+    assert got['context'] == 1_000_000 and got['model'] == 'claude-opus-5-5'
+    assert got['models']['openrouter/model-a'] == {
+        'totals': {'input': 100, 'output': 50, 'read': 1000, 'write_5m': 200, 'write_1h': 100},
+        'cost': 0.123}
+    assert got['models']['claude-opus-5-5']['cost'] == 4.0
+    assert got['cost'] == 4.123
+    assert got['last_at'] == '2026-12-30T00:00:00Z'
+
+
+def test_pi_transcript_without_usage_entries_is_empty(tmp_path):
+    path = tmp_path / 'pi.jsonl'
+    path.write_text(json.dumps({'type': 'message', 'message': {'role': 'user', 'content': 'hi'}}) + '\n')
+    assert usage.summarize_pi(str(path)) is None
+    assert usage.summarize_pi(str(tmp_path / 'none.jsonl')) is None
+    zero = tmp_path / 'zero.jsonl'
+    zero.write_text(_pi_entry(usage={'input': 10, 'output': 0, 'cost': 0}))
+    got = usage.summarize_pi(str(zero))
+    assert got['cost'] == 0 and got['context'] == 10
+
+
+def test_pi_transcript_path_uses_pi_environment_and_safe_ids(tmp_path, monkeypatch):
+    for name in ('PI_CODING_AGENT_DIR', 'PI_CODING_AGENT_SESSION_DIR'):
+        monkeypatch.delenv(name, raising=False)
+    home = tmp_path / 'home'
+    default_root = home / '.pi' / 'agent' / 'sessions' / 'project'
+    default_root.mkdir(parents=True)
+    found = default_root / '2026-12-30_abc-123.jsonl'
+    found.write_text('')
+    agent = {'agent': 'pi', 'session_id': 'abc-123', 'cwd': '/work/repo', 'updated_at': 1}
+    assert usage.transcript_path(agent, home=str(home)) == str(found)
+    assert usage.transcript_path({**agent, 'transcript_path': str(tmp_path / 'explicit.jsonl')}) == str(
+        tmp_path / 'explicit.jsonl')
+    assert usage.transcript_path({'agent': 'pi', 'session_id': '*'}, home=str(home)) is None
+    assert usage.transcript_path({'agent': 'pi', 'session_id': '../abc'}, home=str(home)) is None
+    assert usage.transcript_path({'agent': 'pi', 'session_id': 'missing'}, home=str(home)) is None
+    assert usage.transcript_path({'agent': 'pi'}, home=str(home)) is None
+
+    agent_dir = tmp_path / 'pi-agent'
+    nested = agent_dir / 'sessions' / 'x'
+    nested.mkdir(parents=True)
+    from_agent_dir = nested / 'sid-456.jsonl'
+    from_agent_dir.write_text('')
+    monkeypatch.setenv('PI_CODING_AGENT_DIR', str(agent_dir))
+    assert usage.transcript_path({'agent': 'pi', 'session_id': 'sid-456'}, home=str(tmp_path / 'other')) == str(
+        from_agent_dir)
+
+    custom = tmp_path / 'sessions-custom' / 'y'
+    custom.mkdir(parents=True)
+    moved = custom / 'sid-456-later.jsonl'
+    moved.write_text('')
+    monkeypatch.setenv('PI_CODING_AGENT_SESSION_DIR', str(custom.parent))
+    assert usage.transcript_path({'agent': 'pi', 'session_id': 'sid-456'}) == str(moved)
+
+
+def test_status_of_a_pi_session_uses_its_transcript_and_context_thresholds(tmp_path):
+    path = tmp_path / 'pi.jsonl'
+    path.write_text(_pi_entry())
+    agent = {'agent': 'pi', 'session_id': 'abc-123', 'transcript_path': str(path), 'updated_at': 1}
+    got = usage.for_status({'agents': [agent]}, warn=1000, high=1200)
+    assert got['agent'] == 'pi' and got['context'] == 1400
+    assert got['level'] == 'high' and got['pct'] == 0 and got['cost'] == 0.123
+    assert usage.last_context(str(path)) == {'context': 1400, 'model': 'openrouter/model-a'}

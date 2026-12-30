@@ -98,7 +98,7 @@ def _recorded_provider(rt, caller):
 
 
 def _agent_of(rt, name):
-    """The kind of NAME's running agent (claude or codex), claude when none is known."""
+    """The kind of NAME's running agent (a known harness), claude when none is known."""
     kinds = [a.get('agent') for a in rt.status(name).get('agents', [])]
     return next((k for k in kinds if k in child_session.AGENTS), 'claude')
 

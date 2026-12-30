@@ -45,6 +45,38 @@ export function useSpawnChoices(fetchJson = gatewayCalls.fetchJson) {
   return {envs, providers, error};
 }
 
+// The target's harness descriptions (GET /api/harnesses?environment=NAME), with stale responses
+// dropped when the environment changes. The fallback descriptions let the form render until they load.
+export function useHarnesses(environment, fetchJson = gatewayCalls.fetchJson) {
+  const [harnesses, setHarnesses] = useState(null);
+  const [error, setError] = useState('');
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (!environment) {
+      setHarnesses(null);
+      setError('');
+      return undefined;
+    }
+    fetchJson('/api/harnesses?environment=' + encodeURIComponent(environment)).then(
+      (data) => {
+        if (!live) return;
+        setHarnesses(data && Array.isArray(data.harnesses) ? data.harnesses : null);
+        setError('');
+      },
+      (e) => {
+        if (!live) return;
+        setHarnesses(null);
+        setError('Could not read the agent choices: ' + e.message);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [environment, fetchJson, again]);
+  return {harnesses, error, retry: () => setAgain(again + 1)};
+}
+
 // [spend, retry]: PROVIDER's spend against its limit for a session in ENVIRONMENT, null while it loads or with no PROVIDER.
 function useSpend(provider, environment, fetchJson) {
   const loader = useMemo(() => P.spendLoader(fetchJson), [fetchJson]);
@@ -78,8 +110,8 @@ function SpendNote({spend, onRetry}) {
 }
 
 // What an empty Model field means.
-function placeholder(onPlan, agent, byDefault) {
-  if (onPlan) return agent === 'codex' ? 'a codex model, or the default' : 'opus, sonnet or haiku, or the default';
+function placeholder(onPlan, agent, byDefault, harnesses) {
+  if (onPlan) return P.harnessFor(agent, harnesses).model_placeholder;
   return byDefault ? 'default: Automatic' : 'the provider’s default model';
 }
 
@@ -99,6 +131,7 @@ export function ProviderFields({
   onProvider,
   onModel,
   hint,
+  harnesses,
   fetchJson = gatewayCalls.fetchJson,
 }) {
   const loader = useMemo(() => P.modelLoader(fetchJson), [fetchJson]);
@@ -113,7 +146,7 @@ export function ProviderFields({
     });
     return () => loader.cancel();
   }, [provider, agent, environment, again]);
-  const options = onPlan ? P.planModels(agent) : P.modelOptions(result);
+  const options = onPlan ? P.planModels(agent, harnesses) : P.modelOptions(result);
   const byDefault = !onPlan && P.autoByDefault(provider, providers);
   const note = P.modelNote(result);
   const listError = result && result.error ? note : '';
@@ -130,7 +163,7 @@ export function ProviderFields({
       <${Select}
         id=${id + '-provider'}
         value=${provider || P.PLAN}
-        options=${P.providerOptions(agent, providers)}
+        options=${P.providerOptions(agent, providers, harnesses)}
         onChange=${onProvider}
       />
     <//>
@@ -147,7 +180,7 @@ export function ProviderFields({
         options=${options}
         onChange=${onModel}
         foot=${onPlan ? undefined : foot(result)}
-        placeholder=${placeholder(onPlan, agent, byDefault)}
+        placeholder=${placeholder(onPlan, agent, byDefault, harnesses)}
       />
     <//>
     ${

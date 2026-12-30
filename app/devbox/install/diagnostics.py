@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 
+from devbox.agents import agent_process, pi_install, pi_models
 from devbox.paths import APP_ROOT
 from devbox.secrets import secrets_config
 
@@ -136,7 +137,7 @@ def codex_login(timeout=5):
 def report():
     tools = {}
     for name, args in (
-        ('codex', ['--version']), ('claude', ['--version']), ('zellij', ['--version']),
+        ('codex', ['--version']), ('claude', ['--version']), ('pi', ['--version']), ('zellij', ['--version']),
         ('ttyd', ['--version']), ('google-chrome', ['--version']), ('node', ['--version']),
         ('python3', ['--version']), ('git', ['--version']),
         ('kubectl', ['version', '--client', '-o', 'json']), ('gh', ['--version']), (secrets_config.cli(), ['version']),
@@ -172,8 +173,11 @@ def report():
                 sandbox['error'] = result.stderr.strip().splitlines()[0][:300] if result.stderr.strip() else 'Sandbox probe failed'
         except (OSError, subprocess.TimeoutExpired):
             sandbox['error'] = 'Sandbox probe failed or timed out'
+    pi_state = pi_install.check()
+    pi_state['providers'] = pi_models.providers_report()
+    pi_state['process_detection'] = bool(pi_state['executable'] and agent_process.agent_for_argv([pi_state['executable']]) == 'pi')
     return {'platform': {'machine': platform.machine(), 'system': platform.system()}, 'confinement': confinement(),
-            'sandbox': sandbox, 'tools': tools, 'agent_settings': agent_settings(),
+            'sandbox': sandbox, 'tools': tools, 'agent_settings': agent_settings(), 'pi': pi_state,
             'logins': {'codex': codex_login()} if tools['codex']['available'] else {}, 'hook_permissions': {
         'helper_readable': os.access(ROOT / 'devbox-status', os.R_OK),
         'codex_managed_readable': os.access(MANAGED_SETTINGS['codex'], os.R_OK),

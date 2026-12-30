@@ -107,7 +107,7 @@ async def test_a_spawn_records_its_launch_on_the_gateway(rt, monkeypatch, remote
         on_a_remote(rt, monkeypatch)
     result, _, _ = await spawned(rt, model='opus', effort='high')
     path = Path(store.session_dir(result['name'])) / 'launch.json'
-    assert json.loads(path.read_text()) == {'agent': 'claude', 'model': 'opus', 'effort': 'high'}
+    assert json.loads(path.read_text()) == {'agent': 'claude', 'model': 'opus', 'effort': 'high', 'provider_kind': 'anthropic'}
 
 
 @pytest.mark.asyncio

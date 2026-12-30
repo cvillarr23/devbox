@@ -38,7 +38,8 @@ BUNDLE_STAMP = 'BUNDLE'
 #   provider-own-path: a `provider_path` beside the OpenBao server, whose keys only the target's Kubernetes login reads, and the `move` and `remove-personal` actions of provider-key
 #   watch:   the `remote.py watch <session>` command shows a session read-only; listed only when the target's Zellij has `zellij watch`
 #   gateway-read: its CLI relays `dotfiles status` and `stats` to the gateway; nothing is gated on it, the queue is generic
-FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models', 'upload', 'provider-spend', 'provider-account-models', 'provider-service-login', 'provider-own-path', 'gateway-read', 'watch')
+#   pi:      a Pi harness launch with the managed extension and lifecycle bridge (`pi-event`, `pi-boundary`), and the `pi-models` operation
+FEATURES = ('prompts', 'branch', 'answer', 'input', 'typing', 'usage', 'bao-token', 'secrets-namespace', 'hook-state', 'gh-token', 'signals', 'envelope', 'provider-key', 'telemetry', 'provider-session', 'keychain-ref', 'ports', 'pane-layout', 'git-status', 'archive', 'take-unread', 'provider-models', 'upload', 'provider-spend', 'provider-account-models', 'provider-service-login', 'provider-own-path', 'gateway-read', 'pi', 'watch')
 # The gateway accepts helpers of this protocol and the one before it, so rolling
 # the gateway back alone keeps working.
 SUPPORTED_PROTOCOLS = frozenset({PROTOCOL, PROTOCOL - 1})

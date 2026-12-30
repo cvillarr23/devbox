@@ -339,6 +339,56 @@ def summarize_codex(path):
             'estimate': True}
 
 
+def summarize_pi(path):
+    """What summarize returns, for the Pi session at PATH, or None before its first token count. Pi records
+    its own per-turn cost and cache reads; a model without recorded cost falls back to the list price."""
+    state = _read_new(path, True, _pi_state, _add_pi)
+    if not state or not state['last']:
+        return None
+    last = state['last']
+    models = {}
+    for model, tokens in state['totals_by_model'].items():
+        if not any(tokens.values()):
+            continue
+        recorded = state['cost_by_model'].get(model)
+        models[model] = {'totals': dict(tokens),
+                         'cost': round(recorded, 6) if recorded is not None else _cost({model: tokens})}
+    costs = [entry['cost'] for entry in models.values()]
+    cost = round(sum(costs), 4) if costs and all(c is not None for c in costs) else None
+    return {'agent': 'pi', 'context': last['context'], 'window': None, 'ttl': None, 'last_at': last['at'],
+            'model': last['model'], 'totals': dict(state['totals']), 'cost': cost, 'models': models,
+            'billing': 'per_token', 'estimate': False}
+
+
+def _pi_state():
+    return {'totals': {k: 0 for k in ('input', 'output', 'read', 'write_5m', 'write_1h')},
+            'totals_by_model': {}, 'cost_by_model': {}, 'last': None}
+
+
+def _add_pi(state, entry):
+    message = entry.get('message') if isinstance(entry, dict) else None
+    usage = message.get('usage') if isinstance(message, dict) else None
+    if entry.get('type') != 'message' or message.get('role') != 'assistant' or not isinstance(usage, dict):
+        return
+    provider = str(message.get('provider') or '')
+    model = str(message.get('model') or '')
+    model = '%s/%s' % (provider, model) if provider and model else model
+    write = _num(usage.get('cacheWrite'))
+    w1 = _num(usage.get('cacheWrite1h'))
+    delta = {'input': _num(usage.get('input')), 'output': _num(usage.get('output')),
+             'read': _num(usage.get('cacheRead')), 'write_5m': max(0, write - w1), 'write_1h': w1}
+    per_model = state['totals_by_model'].setdefault(model, dict.fromkeys(state['totals'], 0))
+    for field, tokens in delta.items():
+        state['totals'][field] += tokens
+        per_model[field] += tokens
+    recorded = usage.get('cost')
+    value = recorded.get('total') if isinstance(recorded, dict) else recorded
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        state['cost_by_model'][model] = state['cost_by_model'].get(model, 0) + value
+    prompt = delta['input'] + delta['read'] + delta['write_5m'] + delta['write_1h']
+    state['last'] = {'context': prompt, 'at': entry.get('timestamp'), 'model': model}
+
+
 def _codex_state():
     return {'model': '', 'info': None, 'total': {}, 'models': {}, 'last': None}
 
@@ -401,15 +451,33 @@ def rollout_path(agent):
 
 
 def transcript_path(agent, home=None):
-    """The transcript of the Claude pane record AGENT: the path its hook reported, else the default one."""
+    """The transcript of the pane record AGENT: the path its harness reported, else the default one."""
     path = agent.get('transcript_path')
     if isinstance(path, str) and os.path.isabs(path):
         return path
+    if agent.get('agent') == 'pi':
+        return _pi_transcript(agent, home)
     session_id, cwd = agent.get('session_id'), agent.get('cwd')
     if not (session_id and isinstance(cwd, str) and cwd):
         return None
     slug = re.sub(r'[^A-Za-z0-9]', '-', cwd)
     return os.path.join(home or os.path.expanduser('~'), '.claude/projects', slug, session_id + '.jsonl')
+
+
+_PI_SESSION_ID = re.compile(r'^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$')
+
+
+def _pi_transcript(agent, home=None):
+    """Find a Pi session file by its id when the extension did not report the path."""
+    session_id = agent.get('session_id')
+    if not isinstance(session_id, str) or not _PI_SESSION_ID.fullmatch(session_id):
+        return None
+    env = os.environ
+    agent_dir = env.get('PI_CODING_AGENT_DIR') or os.path.join(home or os.path.expanduser('~'), '.pi', 'agent')
+    root = env.get('PI_CODING_AGENT_SESSION_DIR') or os.path.join(agent_dir, 'sessions')
+    matches = sorted(glob.glob(os.path.join(glob.escape(root), '**', '*' + glob.escape(session_id) + '*.jsonl'),
+                               recursive=True))
+    return matches[-1] if matches else None
 
 
 def for_status(status, warn=CONTEXT_WARN, high=CONTEXT_HIGH, window=None, hints=()):
@@ -424,7 +492,7 @@ def for_status(status, warn=CONTEXT_WARN, high=CONTEXT_HIGH, window=None, hints=
 
 def _summarized_agent(agents):
     """Claude comes first: a Codex it runs as a tool must not take over its session's chip."""
-    for kind in ('claude', 'codex'):
+    for kind in ('claude', 'codex', 'pi'):
         found = [a for a in agents if a.get('agent') == kind]
         if found:
             return max(found, key=lambda a: a.get('updated_at') or 0)
@@ -432,6 +500,9 @@ def _summarized_agent(agents):
 
 
 def _summary_of(agent):
+    if agent['agent'] == 'pi':
+        path = transcript_path(agent)
+        return summarize_pi(path) if path else None
     if agent['agent'] == 'codex':
         path = rollout_path(agent)
         return summarize_codex(path) if path else None
@@ -480,9 +551,21 @@ def _last_turn(chunk, cut):
             entry = json.loads(line)
         except ValueError:
             continue
-        state = _state()
         if isinstance(entry, dict):
-            _add(state, entry)
-        if state['last']:
-            return {'context': state['last']['context'], 'model': state['last']['model']}
+            found = _turn_context(entry)
+            if found:
+                return found
+    return None
+
+
+def _turn_context(entry):
+    """{context, model} from ENTRY when it is a Claude or Pi assistant turn with usage, else None."""
+    state = _state()
+    _add(state, entry)
+    if state['last']:
+        return {'context': state['last']['context'], 'model': state['last']['model']}
+    pi_state = _pi_state()
+    _add_pi(pi_state, entry)
+    if pi_state['last']:
+        return {'context': pi_state['last']['context'], 'model': pi_state['last']['model']}
     return None
