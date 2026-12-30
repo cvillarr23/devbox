@@ -239,6 +239,31 @@ async def test_reconnect_of_a_connected_session_needs_force(dashboard):
 
 
 @pytest.mark.asyncio
+async def test_a_failed_reconnect_does_not_cancel_the_automatic_restore(dashboard):
+    """The view page reconnects by itself while restore is waiting for the workers pod. If that reconnect
+    fails, the restore task must keep retrying instead of leaving the session disconnected for good."""
+    import asyncio
+    client, rt = dashboard
+    rt.targets['local'] = {'type': 'local'}
+    rt.disconnect = AsyncMock()
+    rt.ensure = AsyncMock(side_effect=RuntimeError('pod not ready'))
+
+    async def waiting():
+        await asyncio.sleep(3600)
+    task = asyncio.create_task(waiting())
+    rt._restore_tasks['one'] = task
+    rt.sessions['one']['restore_pending'] = True
+    try:
+        response = await client.post('/api/sessions/one/reconnect', json={})
+        assert response.status >= 400
+        assert rt._restore_tasks.get('one') is task and not task.done()
+        assert rt.sessions['one'].get('restore_pending')
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
 async def test_forced_reconnect_refuses_a_retargeted_environment(dashboard):
     """Restart must not move a session recorded on one host to the host its environment now names."""
     client, rt = dashboard

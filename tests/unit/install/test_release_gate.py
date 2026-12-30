@@ -85,7 +85,7 @@ def test_snapshot_starts_missing_canaries_and_waits_for_the_claude_conversation(
     calls, lives = [], iter([{'pm': ('connected', 'claude')}, {'pm': ('connected', 'claude')},
                              {'pm': ('connected', 'claude'), 'gate-claude': ('connected', 'claude'),
                               'gate-shell': ('connected', '')}])
-    finds = iter([found(), found({'gate-claude': 'c-g'}, {'gate-claude': ['']})])
+    finds = iter([found(), found(), found({'gate-claude': 'c-g'}, {'gate-claude': ['']})])
     monkeypatch.setattr(gate, 'gateway', lambda method, path, body=None: calls.append((method, path, body)) or
                         {'version': '0.3.2'})
     monkeypatch.setattr(gate, 'live_sessions', lambda: next(lives))
@@ -98,6 +98,23 @@ def test_snapshot_starts_missing_canaries_and_waits_for_the_claude_conversation(
     assert {'name': 'gate-claude', 'conversation': 'c-g'} in snap['sessions']
 
 
+def test_snapshot_runs_a_pi_canary_when_pi_is_installed(monkeypatch):
+    ready = {'pm': ('connected', 'claude'), 'gate-claude': ('connected', 'claude'),
+             'gate-shell': ('connected', ''), 'gate-pi': ('connected', 'pi')}
+    calls, lives = [], iter([{'pm': ('connected', 'claude')}, ready, ready])
+    finds = iter([found(running={}) | {'pi': True}, found(running={}) | {'pi': True},
+                  found({'gate-claude': 'c-g', 'gate-pi': 'p-pi'},
+                        {'gate-claude': ['c-g'], 'gate-pi': ['p-pi']}) | {'pi': True}])
+    monkeypatch.setattr(gate, 'gateway', lambda method, path, body=None: calls.append((method, path, body)) or
+                        {'version': '0.3.2'})
+    monkeypatch.setattr(gate, 'live_sessions', lambda: next(lives))
+    monkeypatch.setattr(gate, 'probe', lambda: next(finds))
+    monkeypatch.setattr(gate.time, 'sleep', lambda s: None)
+    snap = gate.take_snapshot()
+    assert [c for c in calls if c[1] == '/api/spawn' and c[2]['name'] == 'gate-pi'][0][2]['agent'] == 'pi'
+    assert {'name': 'gate-pi', 'conversation': 'p-pi'} in snap['sessions']
+
+
 @pytest.mark.skipif(not Path('/proc').is_dir(), reason='the probe runs in a Linux pod and reads /proc')
 def test_probe_reads_resume_records_and_claude_processes(tmp_path, monkeypatch):
     """The probe that runs in the workers pod, against a fake state dir; /proc is the real one,
@@ -107,10 +124,12 @@ def test_probe_reads_resume_records_and_claude_processes(tmp_path, monkeypatch):
     (sessions / 'pm' / 'resume.json').write_text(json.dumps({'agent': 'claude', 'session_id': 'c-pm'}))
     (sessions / 'cx').mkdir()
     (sessions / 'cx' / 'resume.json').write_text(json.dumps({'agent': 'codex', 'session_id': 'x'}))
+    (sessions / 'pi').mkdir()
+    (sessions / 'pi' / 'resume.json').write_text(json.dumps({'agent': 'pi', 'session_id': 'p-pi'}))
     (sessions / 'empty').mkdir()
     out = subprocess.run(['python3', '-c', gate.PROBE], env={'DEVBOX_STATE_DIR': str(tmp_path)},
                          capture_output=True, text=True, check=True).stdout
-    assert json.loads(out)['remembered'] == {'pm': 'c-pm'}
+    assert json.loads(out)['remembered'] == {'pm': 'c-pm', 'pi': 'p-pi'}
 
 
 def test_trial_files_move_both_pins_and_the_header():

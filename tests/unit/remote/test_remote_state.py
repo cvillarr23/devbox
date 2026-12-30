@@ -291,6 +291,72 @@ async def test_older_helper_without_ensure_session_falls_back_to_viewer_attach(p
     await rt._ensure_remote_session('child', target, '/')  # no raise
 
 
+def _pi_resume(target, name, sid):
+    target.on_workers(store.update_meta, name, {})
+    folder = Path(target.workers_dir) / 'sessions' / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'resume.json').write_text(json.dumps(
+        {'agent': 'pi', 'session_id': sid, 'cwd': '/', 'model': 'openrouter/deepseek/deepseek-v4.1-flash-1214'}))
+
+
+def _fake_ttyd(tmp_path, monkeypatch):
+    ttyd = tmp_path / 'ttyd'
+    ttyd.write_text('#!/usr/bin/env python3\nimport http.server as h, sys\n'
+                    'class Ok(h.BaseHTTPRequestHandler):\n    def do_GET(s): s.send_response(200); s.end_headers()\n'
+                    'h.HTTPServer(("127.0.0.1", int(sys.argv[sys.argv.index("-p") + 1])), Ok).serve_forever()\n')
+    ttyd.chmod(0o755)
+    monkeypatch.setenv('DEVBOX_TTYD', str(ttyd))
+
+
+@pytest.mark.asyncio
+async def test_workers_restart_restores_a_pi_session_with_its_extension_and_conversation(pods, monkeypatch, tmp_path):
+    rt, target = pods
+    zellij = ZellijOnWorkers(monkeypatch)
+    sid = '5f6cc8a9-4b8e-4a7d-9d39-6b9a0d5a1c82'
+    _pi_resume(target, 'child', sid)
+    _fake_ttyd(tmp_path, monkeypatch)
+    rt.targets['remote'] = {'type': 'remote'}
+    rt.sessions['child'].update(environment='remote', connection='stopped')
+    rt.remotes.pop('child')
+    rt.to_restore = ['child']
+    monkeypatch.setattr(runtime.environments, 'resolve', lambda config: _done({'type': 'remote'}))
+    monkeypatch.setattr(runtime, 'Remote', lambda config: _Connectable(target))
+    await rt.restore()
+    await rt._restore_tasks['child']
+    try:
+        assert rt.sessions['child']['connection'] == 'connected'
+        assert [n for n, _ in zellij.created] == ['child']
+        layout = zellij.created[0][1]
+        assert 'pi --extension' in layout and '--session ' + sid in layout
+        assert '--model openrouter/deepseek/deepseek-v4.1-flash-1214' in layout
+    finally:
+        await rt.disconnect('child')
+
+
+@pytest.mark.asyncio
+async def test_reconnect_of_a_pi_session_recreates_its_zellij_without_a_viewer(pods, monkeypatch, tmp_path):
+    """A concurrent ensure/reconnect while restore is waiting must not mark the session connected and
+    skip its zellij. Pi has no recorded devbox provider, so the old reconnect path skipped ensure-session."""
+    rt, target = pods
+    zellij = ZellijOnWorkers(monkeypatch)
+    sid = '5f6cc8a9-4b8e-4a7d-9d39-6b9a0d5a1c82'
+    _pi_resume(target, 'child', sid)
+    _fake_ttyd(tmp_path, monkeypatch)
+    rt.targets['remote'] = {'type': 'remote'}
+    rt.sessions['child']['connection'] = 'disconnected'
+    rt.remotes.pop('child')
+    monkeypatch.setattr(runtime.environments, 'resolve', lambda config: _done({'type': 'remote'}))
+    monkeypatch.setattr(runtime, 'Remote', lambda config: _Connectable(target))
+    entry = await rt.ensure('child', 'remote', '/')
+    try:
+        assert entry['connection'] == 'connected'
+        assert [n for n, _ in zellij.created] == ['child']
+        layout = zellij.created[0][1]
+        assert 'pi --extension' in layout and '--session ' + sid in layout
+    finally:
+        await rt.disconnect('child')
+
+
 @pytest.mark.asyncio
 async def test_ensure_with_restoring_recreates_the_zellij_before_the_terminal(pods, monkeypatch, tmp_path):
     rt, target = pods
