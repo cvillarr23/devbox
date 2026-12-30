@@ -1,5 +1,5 @@
 // One session's terminal with its header, and what to know while it isn't live.
-import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton} from 'devbox/ui';
+import {html, cx, useEffect, useLayoutEffect, useRef, useState, Badge, Button, IconButton, LevelDot} from 'devbox/ui';
 import {problemText} from '../gateways/gateways-model.js';
 import {PaneChoices} from '../layout/placeholder.js';
 import {core} from './core.js';
@@ -157,6 +157,12 @@ export function PaneHeader({session, viewOnly, actions, onOpenSettings}) {
   const title = session.title || session.name;
   return html`
     <header class="terminal-header grabbable" onPointerDown=${(event) => grabHeader(event, title, actions)}>
+      ${
+        session.needs &&
+        html`
+          <${LevelDot} level="needs" />
+        `
+      }
       <b>${title}</b>
       <span>${session.gatewayLabel}</span>
       ${
@@ -199,7 +205,7 @@ export function PaneOverlay({state, session, focused, actions}) {
 }
 
 /**
- * SESSION is {gateway, gatewayLabel, uid, name, title}. Give it a key: another session is another terminal.
+ * SESSION is {gateway, gatewayLabel, uid, name, title, needs}. Give it a key: another session is another terminal.
  * ONSCREEN says whether it is drawn, and FOCUSED whether its pane is the one with the keyboard. One that isn't
  * ONSCREEN stays connected. INLAYOUT says whether a pane holds it; ONOVER is called when it can be taken away.
  */
@@ -211,7 +217,11 @@ export function TerminalPane({session, onScreen, focused, inLayout, actions, onO
     if (over) onOver();
   }, [over]);
   return html`
-    <section class="terminal-pane" aria-label=${`Terminal of ${session.name}`} hidden=${!onScreen}>
+    <section
+      class=${cx('terminal-pane', session.needs && 'needs')}
+      aria-label=${`Terminal of ${session.name}`}
+      hidden=${!onScreen}
+    >
       <${PaneHeader} session=${session} viewOnly=${viewOnly} actions=${actions} onOpenSettings=${onOpenSettings} />
       <div class=${cx('terminal-body', !state.live && 'waiting')}>
         <div class="terminal-host" ref=${host}></div>

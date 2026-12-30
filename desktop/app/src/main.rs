@@ -1,3 +1,4 @@
+mod attention;
 mod clipboard;
 #[cfg(debug_assertions)]
 mod csp_check;
@@ -61,6 +62,10 @@ fn main() {
             settings::startup_settings_save,
             layout::layout,
             layout::layout_save,
+            attention::attention_focus,
+            attention::notification_settings,
+            attention::notification_settings_save,
+            attention::notification_permission,
             clipboard::clipboard_read,
             clipboard::clipboard_write,
             frame_time::frame_time,
@@ -80,6 +85,7 @@ fn main() {
             app.manage(Settings::new(config.join("settings.toml")));
             app.manage(Layout::new(config.join("layout.json")));
             app.manage(open_gateways(config));
+            start_attention(app);
             #[cfg(target_os = "macos")]
             install_menu(app)?;
             #[cfg(target_os = "macos")]
@@ -128,6 +134,15 @@ fn install_menu(app: &App) -> tauri::Result<()> {
 /// Connects in the background, so the window doesn't wait for a gateway or the keychain.
 fn open_gateways(config: PathBuf) -> Gateways {
     tauri::async_runtime::block_on(async { Gateways::open(config.join("gateways.toml")) })
+}
+
+/// The CSP check notifies nobody: it must not ask the user for a permission.
+fn start_attention(app: &App) {
+    #[cfg(debug_assertions)]
+    if csp_check::is_on() {
+        return;
+    }
+    attention::start(app.handle());
 }
 
 /// The CSP check gets a folder that doesn't exist, so it never opens the user's keychain.

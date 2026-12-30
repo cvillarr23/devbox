@@ -1,6 +1,6 @@
 // One gateway's sessions in the sidebar, as the tree sidebar-model.js built.
 import {html, Badge, Dot, LevelDot, RailGroup, RailRow, RollupBadge, registry} from 'devbox/ui';
-import {reasonView} from '/static/ui/session/attention-model.js';
+import {attentionOf, reasonView} from '/static/ui/session/attention-model.js';
 import {cardPr} from '/static/ui/session/home-model.js';
 import {clock} from '../gateways/gateways-model.js';
 import {RowMenu} from './actions.js';
@@ -119,6 +119,7 @@ function SessionRow({row, gateway, current, now, rowActions, onOpen, onToggle, o
       count=${rollup}
       current=${current}
       ended=${stale}
+      ring=${!stale && attentionOf(node).level === 'needs'}
       twisty=${childCount ? {open, count: childCount, onToggle: () => onToggle(row.key)} : undefined}
       menu=${
         !stale &&

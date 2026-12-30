@@ -34,6 +34,8 @@ struct Settings {
     info: &'static str,
     has_events: bool,
     spawn_warning: Option<&'static str>,
+    /// What the event stream sends after the snapshot.
+    then: &'static str,
 }
 
 const INFO: &str = r#"{"version": "0.32.92", "features": ["events-stream", "terminal-uid"], "user_actions": "all"}"#;
@@ -48,6 +50,7 @@ impl Server {
             info: INFO,
             has_events: true,
             spawn_warning: None,
+            then: "",
         }));
         let seen = Arc::new(Mutex::default());
         let bodies = Arc::new(Mutex::default());
@@ -182,7 +185,8 @@ fn reply(request: &str, settings: &Settings) -> String {
     match (method, path) {
         ("GET", "/api/info") => body(200, settings.info),
         ("GET", "/api/events") if settings.has_events => {
-            format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{SNAPSHOT}")
+            let then = settings.then;
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n{SNAPSHOT}{then}")
         }
         (_, path) if path.ends_with("/status/ack") => body(200, "{}"),
         ("GET", "/api/sessions") => body(200, "[]"),
@@ -735,4 +739,25 @@ async fn a_failed_uid_read_after_a_spawn_is_not_an_error() {
         spawned,
         json!({"gateway": id, "uid": null, "warning": "The spending limit is close."})
     );
+}
+
+#[tokio::test]
+async fn an_attention_event_names_its_session_by_uid() {
+    let server = Server::start().await;
+    server.set(|settings| {
+        settings.then = "event: attention\ndata: {\"session\": \"api\", \"level\": \"needs\"}\n\n";
+    });
+    let home = Home::new();
+    let gateways = home.open();
+    let mut entered = gateways.entered();
+    let id = gateways.add(server.with_token(TOKEN)).await.unwrap();
+    let key = tokio::time::timeout(LIMIT, entered.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let expected = Key {
+        gateway: id,
+        uid: "u1".to_owned(),
+    };
+    assert_eq!(key, expected);
 }

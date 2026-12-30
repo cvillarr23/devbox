@@ -60,6 +60,7 @@ function Twisty({open, count, onToggle}) {
 // twisty: {open, count, onToggle} folds what is below it; menu is the row's ⋯ (SessionActions);
 // count sits before the time (a badge); hint is the title's tooltip; detail goes under the meta line
 // (the current row's lifecycle strip). onPointerDown is for a row that can be dragged.
+// ring outlines a row that needs you.
 // dots draws the row folded: the lead with its count over it, the title for screen readers and as the tooltip.
 export function RailRow({
   lead,
@@ -80,6 +81,7 @@ export function RailRow({
   hint,
   dots,
   detail,
+  ring,
 }) {
   if (dots)
     return html`
@@ -99,7 +101,7 @@ export function RailRow({
   };
   return html`
     <div
-      class=${cx('dx-rr', ended && 'ended', current && 'current', onClick && 'clickable')}
+      class=${cx('dx-rr', ended && 'ended', current && 'current', onClick && 'clickable', ring && 'ring')}
       style=${depth ? {'--depth': depth} : undefined}
       onClick=${click}
       onPointerDown=${onPointerDown}

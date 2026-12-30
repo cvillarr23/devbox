@@ -18,12 +18,14 @@ use std::time::Duration;
 
 use devbox_client::{Auth, Error, Gateway, Node, Secret, SignIn, State};
 use serde::Serialize;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, watch};
 use tokio::task::{JoinHandle, spawn_blocking};
 use url::Url;
 use uuid::Uuid;
 
-use connection::{Connection, Status, Token};
+use crate::attention::{Key, Watched};
+
+use connection::{Connection, Signals, Status, Token};
 use file::{AuthKind, Saved};
 use keychain::{Keychain, SystemKeychain};
 use problem::NEEDED_VERSION;
@@ -34,6 +36,9 @@ pub use problem::Problem;
 
 /// How often an open connection checks its token, and a gateway that is too old is looked at again.
 const CHECK: Duration = Duration::from_secs(60);
+
+/// How many sessions can start to need the user before the app has taken them.
+const ENTERED: usize = 64;
 
 /// Cheap to clone; the clones are the same gateways.
 #[derive(Clone)]
@@ -46,6 +51,7 @@ struct Inner {
     keychain: Arc<dyn Keychain>,
     check: Duration,
     changes: watch::Sender<()>,
+    entered: broadcast::Sender<Key>,
     entries: Mutex<Vec<Entry>>,
     /// Why `gateways.toml` could not be read. It is never written then, so nothing in it gets lost.
     unreadable: Option<String>,
@@ -159,6 +165,7 @@ impl Gateways {
                 keychain,
                 check,
                 changes: watch::Sender::new(()),
+                entered: broadcast::Sender::new(ENTERED),
                 entries: Mutex::default(),
                 unreadable,
                 watcher: Mutex::default(),
@@ -196,6 +203,16 @@ impl Gateways {
     /// Hears of every change to the list, to a status and to a session.
     pub fn changes(&self) -> watch::Receiver<()> {
         self.inner.changes.subscribe()
+    }
+
+    /// Hears of each session that a gateway says started to need the user.
+    pub fn entered(&self) -> broadcast::Receiver<Key> {
+        self.inner.entered.subscribe()
+    }
+
+    /// Every gateway as the notifications and the badge see it.
+    pub fn watched(&self) -> Vec<Watched> {
+        self.entries().iter().map(watched).collect()
     }
 
     /// Checks the gateway, then keeps its token in the keychain and the rest in the file.
@@ -313,9 +330,12 @@ impl Gateways {
     }
 
     fn connect(&self, saved: Saved, token: Token, remembered: bool) -> Entry {
-        let changes = self.inner.changes.clone();
+        let signals = Signals {
+            changes: self.inner.changes.clone(),
+            entered: self.inner.entered.clone(),
+        };
         Entry {
-            connection: Connection::open(&saved, token, self.inner.check, changes),
+            connection: Connection::open(&saved, token, self.inner.check, signals),
             saved,
             remembered,
         }
@@ -446,6 +466,19 @@ fn gateway_sessions(entry: &Entry) -> GatewaySessions {
         complete: connection.is_complete(),
         nodes: connection.with_sessions(known_nodes),
     }
+}
+
+fn watched(entry: &Entry) -> Watched {
+    let Entry {
+        saved, connection, ..
+    } = entry;
+    connection.watched(|stale, complete, sessions| Watched {
+        gateway: saved.id.clone(),
+        label: saved.label.clone(),
+        stale,
+        complete,
+        nodes: known_nodes(sessions),
+    })
 }
 
 /// By name. A session without a uid is left out: the app knows a session only by its uid.

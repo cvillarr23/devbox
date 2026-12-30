@@ -10,6 +10,7 @@ The desktop client for devbox gateways: Tauri 2, the system's web view, and the 
 | `app/ui/terminal/` | The terminal pane. Only `surface.js` knows xterm.js, which comes from npm, and only `core.js` talks to the Rust core |
 | `app/ui/layout/` | The window's tabs, splits and panes: the layout as data and the operations on it, the file that keeps it, its keys and what draws it. Only `core.js` talks to the Rust core |
 | `app/ui/settings/` | The Settings page and its sections (`sections.js` lists them) |
+| `app/ui/attention/`, `app/src/attention*` | Notifications and the badge. The Rust side decides what to tell; the page reports the session on screen and opens the clicked one |
 | `crates/devbox-client/` | The [gateway client](crates/devbox-client/src/lib.rs), with no GUI code |
 | `scripts/build-ui.mjs` | Fills `app/dist` with the page and the parts of `app/web` it draws with |
 
@@ -111,13 +112,27 @@ npx tauri build --debug --no-bundle    # the binary only: target/debug/devbox-de
 - On macOS the app turns WebKit's limit of 60 frames a second off, so that typing stays fast when macOS draws at half rate. At the start it logs whether WebKit had that switch, and the time between frames.
 - Copy and paste are Cmd+C and Cmd+V on macOS, and Ctrl+Shift+C and Ctrl+Shift+V on Linux. A program in the terminal can copy text (OSC 52), but it can't read the clipboard.
 
+## Notifications and the badge
+
+- A session that starts to need you sends one notification, with its title, the reason in the dashboard's words and the gateway. Never a prompt's text. The app collects for 5 seconds, and several sessions make one notification with their number.
+- Clicking it brings the window forward and opens the session.
+- No notification for the session in the focused pane, for a muted gateway or in quiet hours. A launch sends none for what already waits. After a lost connection or a sleep, one summary covers the sessions that began to need you meanwhile. It can take about 50 seconds after a wake to notice that the old connection is dead.
+- The Dock or launcher badge is the number of sessions that need you on all connected gateways. Quiet hours and muting don't change it.
+- A session that needs you has an outline on its sidebar row and on its pane until the gateway says otherwise.
+- Notifications run while the app runs. Quitting it stops them; ntfy on the gateway is a separate thing and stays as it is.
+
+| | macOS | Linux |
+|---|---|---|
+| Notifications | Only from an `.app` bundle (`npx tauri build --debug --bundles app`), which is signed ad hoc. macOS asks once whether to allow them | Through the desktop's notification service (`org.freedesktop.Notifications`). A click needs a service that supports actions |
+| Badge | On the Dock icon | Only on launchers with the Unity launcher API, with `libunity` installed |
+
 ## Settings
 
-Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar. Escape or Back closes it, and opening a session closes it.
+Settings opens in the main window from the sidebar button, Cmd+, on macOS (in the app menu) or Ctrl+, on Linux. The General section holds **Open the app on**: Overview or the last layout. The Terminal section holds the font family, font size and Option as Meta; the Gateways section is the same list and dialogs as the sidebar; the Notifications section has the quiet hours, a switch per gateway and what the system allows. Escape or Back closes it, and opening a session closes it.
 
 Terminals behind the Settings page stay mounted and connected. They receive no size while Settings is open and get their size back when it closes.
 
-`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's setting is in `[startup]` as `open_on` (`overview`, the default, or `last-session`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`. A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
+`settings.toml`, next to `gateways.toml`, belongs to the Rust core and is written through a temporary file and a rename. The General section's setting is in `[startup]` as `open_on` (`overview`, the default, or `last-session`); the Terminal section's are in `[terminal]`, as `font_family`, `font_size` and `option_as_meta`; the Notifications section's are in `[notifications]`, as `quiet_from`, `quiet_to` (`HH:MM` local time, both or no quiet hours) and `muted` (gateway ids). A key the app doesn't know stays in the file across a change. A value that can't be used falls back to its default, and the page names the key above the section. A file with a syntax error starts the app on defaults and is shown on the page, but stays untouched until a change is saved. No secret goes in this file.
 
 With **Open the app on** set to the last layout (`last-session` in the file), a launch shows the saved tabs and panes, and the Overview when there is nothing in them. It waits for no gateway: each pane says how its session is.
 
