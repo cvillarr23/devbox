@@ -95,6 +95,23 @@ def test_an_upgrade_that_finds_no_codex_keeps_the_codex_wrapper(target):
     assert os.access(wrapper, os.X_OK)
 
 
+def test_the_helper_ships_a_pi_shim_and_never_writes_through_an_old_symlink(target):
+    real = Path(target['HOME']) / 'real-pi'
+    _tool(real, '#!/bin/sh\n# the user pi\n')
+    assert _install(target).returncode == 0
+    wrapper = _share(target) / 'devbox/bin/pi'
+    assert wrapper.is_file() and not wrapper.is_symlink() and os.access(wrapper, os.X_OK)
+    assert 'devbox-managed-pi-wrapper' in wrapper.read_text()
+    before = real.read_text()
+    wrapper.unlink()
+    wrapper.symlink_to(real)
+
+    assert _install(target).returncode == 0
+
+    assert not wrapper.is_symlink() and 'devbox-managed-pi-wrapper' in wrapper.read_text()
+    assert real.read_text() == before
+
+
 def test_an_install_killed_mid_swap_is_recovered_and_cleaned_up(target):
     assert _install(target).returncode == 0
     root = _share(target) / 'devbox'

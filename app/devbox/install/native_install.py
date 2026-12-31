@@ -75,6 +75,12 @@ def write_shims(layout, path):
         exe = shlex.quote(codex)
         _write_script(layout.bin / 'codex', '#!/bin/sh\nfor arg in "$@"; do\n'
                       f'  if [ "$arg" = --no-daemon ]; then exec {exe} "$@"; fi\ndone\nexec {exe} --no-daemon "$@"\n')
+    pi = layout.app.parent / 'bin/pi'
+    if pi.is_file():
+        target = layout.bin / 'pi'
+        if target.is_symlink():
+            target.unlink()
+        _write_script(target, pi.read_text())
 
 
 def _hand_off(layout, name):

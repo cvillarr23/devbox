@@ -220,3 +220,13 @@ def test_pi_hook_channels_still_render_for_documentation_and_cli_pickup():
     assert adapters.for_agent('pi').channels == frozenset(('prompt', 'start', 'stop', 'cli', 'type'))
     assert adapters.pickup(['pi', 'aider']) == 'cli'
     assert adapters.wake_line(wakes(('pm', 'question')), ['pi', 'aider']).endswith(': run devbox-msg inbox --unread')
+
+
+def test_process_detected_pi_without_the_extension_is_told_to_read_the_cli():
+    process_pi = {'pane': '0', 'agent': 'pi', 'state': 'idle', 'source': 'process'}
+    extension_pi = {'pane': '0', 'agent': 'pi', 'state': 'idle', 'source': 'extension'}
+    assert adapters.pickup([process_pi]) == 'cli'
+    assert adapters.wake_line(wakes(('pm', 'question')), [process_pi]) == (
+        '1 devbox message from pm (question): run devbox-msg inbox --unread')
+    assert adapters.pickup([extension_pi]) == 'prompt'
+    assert adapters.wake_line(wakes(('pm', 'question')), [extension_pi]) == '1 devbox message from pm (question)'

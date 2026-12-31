@@ -401,7 +401,7 @@ def _idle_pane(status, target):
 
 
 def _pane_agents(status, pane):
-    return [a.get("agent") for a in status.get("agents", []) if a["pane"] == pane]
+    return [a for a in status.get("agents", []) if a["pane"] == pane]
 
 
 def _mark_nudged(name, ids, now):

@@ -26,7 +26,11 @@ def recover(live):
 
 def keep_bin(live,stage):
  """Carry over the wrappers: this run writes no codex one if it finds no codex."""
- if (live/"bin").is_dir(): shutil.copytree(live/"bin",stage/"bin",symlinks=True)
+ if (live/"bin").is_dir():
+  shutil.copytree(live/"bin",stage/"bin",symlinks=True)
+  stale=stage/"bin/pi"
+  if stale.is_symlink() or stale.is_file(): stale.unlink()
+  elif stale.exists(): shutil.rmtree(stale)
 
 def unpack(stage):
  with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as t:

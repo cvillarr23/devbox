@@ -10,7 +10,7 @@ What devbox knows about Claude Code, Codex and Pi running in a session's panes:
 - `codex_daemon`: Codex thread status from the local app-server socket.
 - `pi_install`: Pi executable and version checks, and the managed extension and bridge versions.
 - `pi_models`: Pi's own configured providers and model list, read without credentials.
-- `pi_extension.js`: the managed Pi extension loaded with `--extension`; it reports lifecycle events and asks for messages at turn boundaries only inside a devbox session.
+- `pi_extension.js`: the managed Pi extension loaded with `--extension` by devbox launches and by the `bin/pi` shim for manual Pi; it reports lifecycle events and asks for messages at turn boundaries only inside a devbox session.
 - `pane_input`: typing into a pane safely.
 - `prompt_templates`, `prompt_answer`: recognising an agent's prompt on screen and answering it.
 - `current_session`: which devbox session a process belongs to.

@@ -118,7 +118,13 @@ def locate(agent, payload, session=None, pane=None):
 
 
 def presence(name, discovered=None):
+    """Panes whose interactive agent process devbox found but no hook has reported yet.
+
+    Pi has no hook configuration, so a manual Pi without the managed extension is still
+    known only by its process. It is taken as idle so devbox can wake it (the wake line
+    points it at the CLI inbox); the extension replaces this record with real states."""
     now = time.time()
-    return [{**p, "state": "unavailable", "since": p.get("started_at") or now, "acked": False,
+    return [{**p, "state": "idle" if p["agent"] == "pi" else "unavailable",
+             "since": p.get("started_at") or now, "acked": False,
              "session_id": p["resumed"], "source": "process"}
             for p in (processes() if discovered is None else discovered) if p["session"] == name]

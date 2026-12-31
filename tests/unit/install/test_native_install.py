@@ -70,6 +70,7 @@ def test_shims_find_the_native_gateway_and_never_relay(mac):
     assert 'export DEVBOX_NATIVE=1' in text and 'DEVBOX_SOCKET=' in text
     assert "'" + str(mac.app / 'cli.py') + "' devbox-msg" in text
     assert os.readlink(mac.local_bin / 'devbox') == str(mac.bin / 'devbox')
+    assert 'devbox-managed-pi-wrapper' in (mac.bin / 'pi').read_text()
 
 
 def test_shims_run_the_cli(mac):
