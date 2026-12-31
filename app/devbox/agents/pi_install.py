@@ -14,6 +14,7 @@ MIN_VERSION = (1, 12, 0)
 EXTENSION_VERSION = 1
 BRIDGE_VERSION = 1
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+SHIM_MARKER = b"devbox-managed-pi-wrapper"
 
 
 def extension_path():
@@ -41,12 +42,27 @@ def executable(env=None):
 
 
 def _on_path(env):
-    """Pi on the PATH of ENV, or the process's PATH when ENV is None."""
+    """Pi on the PATH of ENV, or the process's PATH when ENV is None, skipping devbox's pi shim."""
     if env is None:
-        return shutil.which("pi")
-    if "PATH" not in env:
-        return None
-    return shutil.which("pi", path=str(env.get("PATH") or ""))
+        raw = os.environ.get("PATH") or os.defpath
+    else:
+        if "PATH" not in env:
+            return None
+        raw = str(env.get("PATH") or "")
+    for folder in raw.split(os.pathsep):
+        candidate = os.path.join(folder or os.curdir, "pi")
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK) and not _is_shim(candidate):
+            return candidate
+    return None
+
+
+def _is_shim(path):
+    """Whether PATH is devbox's session pi wrapper, not the Pi executable."""
+    try:
+        with open(path, "rb") as f:
+            return SHIM_MARKER in f.read(1024)
+    except OSError:
+        return False
 
 
 def version_of(path):

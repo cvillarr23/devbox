@@ -1,0 +1,97 @@
+#!/bin/sh
+# devbox-managed-pi-wrapper
+# Run the real Pi in devbox sessions with the managed extension; standalone Pi is untouched.
+set -u
+
+pi_self=$0
+case "$pi_self" in
+  */*) ;;
+  *) pi_self=$(command -v "$pi_self" 2>/dev/null) || { echo "devbox: pi is not installed" >&2; exit 127; } ;;
+esac
+while [ -L "$pi_self" ]; do
+  pi_link=$(readlink "$pi_self") || break
+  case "$pi_link" in
+    /*) pi_self=$pi_link ;;
+    *) pi_self=${pi_self%/*}/$pi_link ;;
+  esac
+done
+
+pi_real=
+pi_old_ifs=$IFS
+IFS=:
+for pi_dir in $PATH; do
+  [ -n "$pi_dir" ] || pi_dir=.
+  pi_candidate=$pi_dir/pi
+  [ -x "$pi_candidate" ] && [ ! -d "$pi_candidate" ] || continue
+  pi_resolved=$pi_candidate
+  while [ -L "$pi_resolved" ]; do
+    pi_link=$(readlink "$pi_resolved") || break
+    case "$pi_link" in
+      /*) pi_resolved=$pi_link ;;
+      *) pi_resolved=${pi_resolved%/*}/$pi_link ;;
+    esac
+  done
+  if [ "$pi_resolved" != "$pi_self" ]; then
+    pi_real=$pi_candidate
+    break
+  fi
+done
+IFS=$pi_old_ifs
+if [ -z "$pi_real" ]; then
+  pi_default=${PI_CODING_AGENT_DIR:-${HOME:-}/.pi/agent}/bin/pi
+  if [ -x "$pi_default" ]; then pi_real=$pi_default; fi
+fi
+if [ -z "$pi_real" ]; then
+  echo "devbox: pi is not installed" >&2
+  exit 127
+fi
+
+pi_in_session=
+if [ -n "${DEVBOX_SESSION:-}" ]; then
+  case "${ZELLIJ_PANE_ID:-}" in
+    ''|*[!0-9]*) ;;
+    *) pi_in_session=1 ;;
+  esac
+fi
+
+if [ -n "$pi_in_session" ]; then
+  pi_app=${DEVBOX_APP_DIR:-}
+  if [ -z "$pi_app" ] || [ ! -f "$pi_app/devbox/agents/pi_extension.js" ]; then
+    pi_root=$(cd "${pi_self%/*}/.." 2>/dev/null && pwd -P) || pi_root=${pi_self%/*}/..
+    if [ -f "$pi_root/app/devbox/agents/pi_extension.js" ]; then
+      pi_app=$pi_root/app
+    elif [ -f "$pi_root/devbox/agents/pi_extension.js" ]; then
+      pi_app=$pi_root
+    elif [ -f "$pi_root/current/app/devbox/agents/pi_extension.js" ]; then
+      pi_app=$pi_root/current/app
+    else
+      pi_app=
+    fi
+  fi
+  if [ -n "$pi_app" ] && [ -f "$pi_app/devbox/agents/pi_extension.js" ]; then
+    pi_extension=$pi_app/devbox/agents/pi_extension.js
+    if [ -z "${DEVBOX_PI_BRIDGE:-}" ]; then
+      pi_python=${DEVBOX_PYTHON:-}
+      if [ -z "$pi_python" ]; then
+        pi_python=$(command -v python3 2>/dev/null || true)
+      fi
+      if [ -n "$pi_python" ] && [ -f "$pi_app/devbox-status" ]; then
+        pi_py_json=$(printf '%s' "$pi_python" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        pi_app_json=$(printf '%s' "$pi_app" | sed 's/\\/\\\\/g; s/"/\\"/g')
+        DEVBOX_PI_BRIDGE='["'"$pi_py_json"'", "'"$pi_app_json"'/devbox-status"]'
+        export DEVBOX_PI_BRIDGE
+      fi
+    fi
+    pi_has_extension=
+    for pi_arg in "$@"; do
+      case "$pi_arg" in
+        "$pi_extension"|*/pi_extension.js|pi_extension.js) pi_has_extension=1 ;;
+      esac
+    done
+    if [ -z "$pi_has_extension" ]; then
+      set -- --extension "$pi_extension" "$@"
+    fi
+  fi
+fi
+
+exec "$pi_real" "$@"

@@ -118,9 +118,20 @@ def for_agent(agent):
     return ADAPTERS.get(agent) or ADAPTERS[CLI_ONLY]
 
 
+def for_entry(entry):
+    """The adapter for one status agent ENTRY. A process-detected Pi may not have the
+    managed extension loaded, so it can't inject on prompt; wake it through the CLI."""
+    if isinstance(entry, dict):
+        if entry.get("agent") == "pi" and entry.get("source") == "process":
+            return ADAPTERS[CLI_ONLY]
+        return for_agent(entry.get("agent"))
+    return for_agent(entry)
+
+
 def pickup(agents):
-    """The best pickup channel every one of AGENTS (the agents on one pane) has; CLI when none is known."""
-    adapters = [for_agent(a) for a in agents] or [ADAPTERS[CLI_ONLY]]
+    """The best pickup channel every one of AGENTS (agent names or status entries on one pane) has;
+    CLI when none is known."""
+    adapters = [for_entry(a) for a in agents] or [ADAPTERS[CLI_ONLY]]
     return next((c for c in PICKUP if all(c in a.channels for a in adapters)), "cli")
 
 

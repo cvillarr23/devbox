@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -57,6 +58,7 @@ class PiProcessTest(unittest.TestCase):
         self.root = Path(self.tmp.name)
         self.env = patch.dict(os.environ, DEVBOX_PROC_ROOT=str(self.root / 'proc'),
                               DEVBOX_STATE_DIR=str(self.root / 'state'), HOME=str(self.root / 'home'),
+                              DEVBOX_CONFIG=str(self.root / 'none.toml'),
                               PI_CODING_AGENT_DIR=str(self.root / 'pi-agent'))
         self.env.start()
         (self.root / 'proc').mkdir()
@@ -80,8 +82,22 @@ class PiProcessTest(unittest.TestCase):
         status = agent_state.session_status('work')
         agent = status['agents'][0]
         self.assertEqual((status['state'], agent['agent'], agent['source'], agent['session_id']),
-                         ('unavailable', 'pi', 'process', 'abc-123'))
+                         ('idle', 'pi', 'process', 'abc-123'))
         self.assertEqual(agent['pane'], '0')
+
+    def test_a_manual_pi_process_is_woken_by_an_urgent_message(self):
+        from devbox.messaging import messages
+        self.process(123, ['pi', '--session', 'abc-123'])
+        messages.deliver('work', {'session': 'pm', 'pane': '2'}, None, 'question', 'wake up', urgent=True)
+        typed = []
+        later = time.time() + messages.NUDGE_AFTER + 1
+        self.assertEqual(messages.nudge_due('work', lambda: agent_state.session_status('work'),
+                                            lambda *a: typed.append(a), now=later), ['0'])
+        for _ in range(50):
+            if typed:
+                break
+            time.sleep(0.01)
+        self.assertEqual(typed, [('work', '0', '1 devbox message from pm (question): run devbox-msg inbox --unread')])
 
     def test_print_rpc_and_nested_pi_processes_are_ignored(self):
         self.process(121, ['pi', '--mode', 'rpc'])

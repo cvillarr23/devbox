@@ -557,6 +557,7 @@ def bundle_sources():
     sources = {name: ROOT / name for name in BUNDLE_APP_FILES}
     sources['zellij.kdl'] = ROOT.parent / 'config/zellij.kdl'
     sources['layout.kdl'] = ROOT.parent / 'config/layout.kdl'
+    sources['bin/pi'] = ROOT.parent / 'bin/pi'
     for tree in ('.claude-plugin', 'plugins'):
         for path in (ROOT.parent / tree).rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts:

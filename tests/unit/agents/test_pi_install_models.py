@@ -102,6 +102,17 @@ def test_executable_uses_the_given_path_then_the_pi_install_dir(tmp_path, env):
     assert pi_install.executable(empty) == str(fallback)
 
 
+def test_executable_skips_devbox_s_pi_shim(tmp_path, env):
+    shim_dir = tmp_path / 'shim'
+    shim_dir.mkdir()
+    shim = shim_dir / 'pi'
+    shim.write_text('#!/bin/sh\n# devbox-managed-pi-wrapper\nexit 0\n')
+    shim.chmod(0o755)
+    moved = {**env.env, 'PATH': str(shim_dir) + os.pathsep + env.env['PATH']}
+    assert pi_install.executable(moved) == str(env.exe)
+    assert pi_install.executable({'PATH': str(shim_dir), 'HOME': str(tmp_path / 'empty')}) is None
+
+
 def test_version_parsing_and_timeouts(env):
     assert pi_install.version_of(str(env.exe)) == '1.12.0'
     assert pi_install.parse_version('pi 1.12.3') == (1, 12, 3)
